@@ -21,6 +21,30 @@ const EMPLOYEE_SORT_COLUMNS = {
 } as const;
 
 /**
+ * Columns `updateEmployee` may set. Keys come from `Object.entries(dto)`
+ * where `dto` is the raw request body, so only these may be interpolated
+ * as SQL identifiers — anything else (including the `employee_id` PK) is
+ * ignored instead of reaching the UPDATE statement.
+ */
+const EDITABLE_COLUMNS = [
+	"name",
+	"phone",
+	"is_facility_employee",
+	"hire_date",
+	"employee_type",
+	"is_active",
+	"base_pay",
+	"extra_amount",
+	"extra_payment_type",
+	"per_patient_payment_type",
+	"percentage_scope",
+	"need_clock_in",
+	"shift_type",
+	"shift_start_time",
+	"shift_end_time"
+] as const;
+
+/**
  * Shared WHERE builder for the list + count queries so the total can
  * never drift away from the page's filters.
  */
@@ -130,7 +154,10 @@ export default class EmployeeModel {
 		let index = 1;
 
 		Object.entries(dto).forEach(([key, value]) => {
-			if (value !== undefined) {
+			if (
+				value !== undefined &&
+				(EDITABLE_COLUMNS as readonly string[]).includes(key)
+			) {
 				fields.push(`${key} = $${index}`);
 				values.push(value);
 				index++;

@@ -1,5 +1,8 @@
 import { PatientModel } from "../../models/Patient.model.js";
-import { CreatePatientDTO } from "../../utils/types/patients.js";
+import {
+	CreatePatientDTO,
+	UpdatePatientDTO
+} from "../../utils/types/patients.js";
 import { TestData, dbHelper } from "../helpers/db.helper.js";
 
 describe("PatientModel", () => {
@@ -105,6 +108,53 @@ describe("PatientModel", () => {
 			expect(patient.name).toBe("Full Data Patient");
 			expect(patient.insurance_card_id).toBe("INS123");
 			expect(patient.guardian_info).toEqual(patientData.guardian_info!);
+		});
+	});
+
+	describe("updatePatient", () => {
+		it("should update allowlisted columns only, ignoring crafted and sensitive keys", async () => {
+			const seeded = insertedData.patients[0];
+			const payload = {
+				patient_id: seeded.patient_id,
+				phone: "5550001111",
+				// Sensitive real columns — not in EDITABLE_COLUMNS:
+				is_active: false,
+				created_by_user_id: 999999,
+				quick_check: true,
+				// Crafted identifier injection attempt:
+				"name = $1, is_active = false --": "pwned"
+			} as unknown as UpdatePatientDTO;
+
+			const result = await patientModel.updatePatient(payload);
+
+			expect(result).not.toBeNull();
+			expect(result!.phone).toBe("5550001111");
+			expect(result!.name).toBe(seeded.name);
+			expect(result!.is_active).toBe(seeded.is_active);
+			expect(result!.created_by_user_id).toBe(seeded.created_by_user_id);
+			expect(result!.quick_check).toBe(seeded.quick_check);
+		});
+
+		it("should still apply guardian_info updates and clear it when set to null", async () => {
+			const seeded = insertedData.patients[0];
+			const guardianInfo = {
+				name: "New Guardian",
+				phone: "1112223333",
+				address: "1 Guardian Way",
+				kinship: "Sibling"
+			};
+
+			const withGuardian = await patientModel.updatePatient({
+				patient_id: seeded.patient_id,
+				guardian_info: guardianInfo
+			});
+			expect(withGuardian!.guardian_info).toEqual(guardianInfo);
+
+			const cleared = await patientModel.updatePatient({
+				patient_id: seeded.patient_id,
+				guardian_info: null
+			} as unknown as UpdatePatientDTO);
+			expect(cleared!.guardian_info).toBeNull();
 		});
 	});
 

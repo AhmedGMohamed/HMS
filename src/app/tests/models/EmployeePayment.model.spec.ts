@@ -312,4 +312,56 @@ describe("EmployeePaymentModel", () => {
 			expect(total).toBe(0);
 		});
 	});
+
+	describe("updatePayment", () => {
+		it("should update allowlisted columns only, ignoring system-managed and crafted keys", async () => {
+			const emp0 = insertedData.employees[0].employee_id;
+			const payment = await insertPayment(emp0, 100);
+			const payload = {
+				payment_amount: 777,
+				// System-managed columns and PK — not in EDITABLE_COLUMNS:
+				is_paid: true,
+				is_void: true,
+				payment_id: 999999,
+				// Crafted identifier injection attempt:
+				"payment_amount = $1, is_paid = true --": "pwned"
+			} as unknown as Parameters<
+				typeof EmployeePaymentModel.updatePayment
+			>[1];
+
+			const result = await EmployeePaymentModel.updatePayment(
+				payment.payment_id,
+				payload
+			);
+
+			expect(result).not.toBeNull();
+			expect(Number(result!.payment_amount)).toBe(777);
+			expect(result!.is_paid).toBe(false);
+			expect(result!.is_void).toBe(false);
+			expect(result!.payment_id).toBe(payment.payment_id);
+		});
+
+		it("should throw when updatePayment receives only non-allowlisted keys", async () => {
+			const emp0 = insertedData.employees[0].employee_id;
+			const payment = await insertPayment(emp0, 100);
+			const payload = {
+				is_paid: true,
+				"payment_amount = $1, is_paid = true --": "pwned"
+			} as unknown as Parameters<
+				typeof EmployeePaymentModel.updatePayment
+			>[1];
+
+			let error: unknown;
+			try {
+				await EmployeePaymentModel.updatePayment(
+					payment.payment_id,
+					payload
+				);
+			} catch (e) {
+				error = e;
+			}
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).message).toBe("No fields to update");
+		});
+	});
 });

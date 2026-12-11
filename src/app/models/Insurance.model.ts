@@ -14,6 +14,19 @@ import {
 	PatientReportFilters
 } from "../utils/types/insurance.js";
 
+/**
+ * Columns `updateInsuranceCompany` may set. Keys come from
+ * `Object.entries(data)` where `data` is spread from the raw request
+ * body, so only these (from `UpdateInsuranceCompanyDTO`) may be
+ * interpolated as SQL identifiers. `insurance_id` is used in WHERE only.
+ */
+const EDITABLE_COLUMNS = [
+	"name",
+	"contact_info",
+	"pricelist_id",
+	"last_cleared_date",
+] as const;
+
 class InsuranceModel {
 	// Basic CRUD Operations
 	async getAllInsuranceCompanies(
@@ -155,7 +168,10 @@ class InsuranceModel {
 
 			// Build dynamic update query
 			Object.entries(data).forEach(([key, value]) => {
-				if (key !== "insurance_id" && value !== undefined) {
+				if (
+					value !== undefined &&
+					(EDITABLE_COLUMNS as readonly string[]).includes(key)
+				) {
 					updateFields.push(`${key} = $${paramCount}`);
 					values.push(value);
 					paramCount++;

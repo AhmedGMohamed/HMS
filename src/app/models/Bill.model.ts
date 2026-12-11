@@ -3,6 +3,26 @@ import { query } from "./database/connection.js";
 import { Bill } from "../utils/types/billing.js";
 import { calculateBillFinancials } from "../utils/billFinancials.js";
 
+/**
+ * Columns `updateBill` may set. Keys come from `Object.entries(updates)`
+ * where `updates` is the raw request body, so only these may be
+ * interpolated as SQL identifiers. Excludes `bill_id` (WHERE only),
+ * `patient_id`, `issued_by_user_id`, `generated_at`/`updated_at`
+ * (server-managed), `total_amount` (recalculated server-side), and
+ * `bill_details` (a joined aggregate, not a column).
+ */
+const EDITABLE_COLUMNS = [
+    "discount_type",
+    "discount",
+    "discount_scope",
+    "vat_percentage",
+    "vat_scope",
+    "vat_scope_custom",
+    "administrative_expenses",
+    "medical_tests_amount",
+    "paid_amount",
+] as const;
+
 class BillModel {
     async getBillById(bill_id: number): Promise<Bill | null> {
         const sql = `
@@ -46,7 +66,10 @@ class BillModel {
         let paramCount = 1;
 
         Object.entries(updates).forEach(([key, value]) => {
-            if (value !== undefined && key !== "bill_id") {
+            if (
+                value !== undefined &&
+                (EDITABLE_COLUMNS as readonly string[]).includes(key)
+            ) {
                 updateFields.push(`${key} = $${paramCount}`);
 
                 // Explicitly stringify JSONB columns to avoid Postgres Array confusion

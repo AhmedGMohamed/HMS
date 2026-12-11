@@ -35,6 +35,30 @@ export class PatientModel {
 		is_active: "p.is_active",
 	};
 
+	/**
+	 * Columns `updatePatient` may set via the generic `${key} = $n` path.
+	 * Keys arrive from `Object.entries(data)` where `data` is spread from
+	 * `req.body`, so a key must never reach SQL unless it is listed here —
+	 * otherwise a crafted key injects arbitrary SET fragments and any real
+	 * column (e.g. `is_active`, `created_by_user_id`) is mass-assignable.
+	 * Deliberately excluded: `patient_id` (WHERE only), `diagnosis`
+	 * (routed to `updateCurrentDiagnosis`), `attending_doctors` /
+	 * `attending_nurses` (handled after the UPDATE), `pricelist_id` and
+	 * `guardian_info` (explicit branches in the loop below).
+	 */
+	private static readonly EDITABLE_COLUMNS = [
+		"name",
+		"national_id",
+		"gender",
+		"phone",
+		"address",
+		"payment_type",
+		"insurance_id",
+		"insurance_card_id",
+		"insurance_form_id",
+		"referring_doctor_id",
+	] as const;
+
 	async getAllPatients(
 		pagination?: {
 			offset?: number;
@@ -318,33 +342,32 @@ export class PatientModel {
 				this.updateCurrentDiagnosis(data.patient_id, data.diagnosis);
 			}
 
-			// Build dynamic update query (removed quick_check handling)
+			// Build dynamic update query. Only allowlisted keys (or the
+			// explicit guardian_info / pricelist_id branches below) may be
+			// interpolated as identifiers; everything else — patient_id,
+			// diagnosis, attending_*, quick_check, and any unknown or
+			// crafted key — is silently ignored.
 			Object.entries(data).forEach(([key, value]) => {
-				if (key !== "patient_id" && value !== undefined) {
-					if (key === "guardian_info" && value) {
-						updateFields.push(`guardian_info = $${paramCount}`);
-						values.push(JSON.stringify(value));
-						paramCount++;
-					} else if (
-						key !== "attending_doctors" &&
-						key !== "attending_nurses" &&
-						key !== "diagnosis" &&
-						key !== "quick_check" && // Skip quick_check as it's now admission-level
-						key !== "pricelist_id" // pricelist_id is set explicitly below using the resolved value
-					) {
-						// !!!!!!!!! THIS WILL ALLOW SQL INJECTION ATTACKS IN KEYS - FIX IMMEDIATELY
-						updateFields.push(`${key} = $${paramCount}`);
-						values.push(value);
-						paramCount++;
-					} else if (
-						key === "pricelist_id" &&
-						pricelistIdChangedForPatient &&
-						resolvedPricelistId
-					) {
+				if (value === undefined) {
+					return;
+				}
+				if (key === "guardian_info") {
+					updateFields.push(`guardian_info = $${paramCount}`);
+					values.push(value ? JSON.stringify(value) : null);
+					paramCount++;
+				} else if (key === "pricelist_id") {
+					// pricelist_id is set explicitly using the resolved value
+					if (pricelistIdChangedForPatient && resolvedPricelistId) {
 						updateFields.push(`pricelist_id = $${paramCount}`);
 						values.push(resolvedPricelistId);
 						paramCount++;
 					}
+				} else if (
+					(PatientModel.EDITABLE_COLUMNS as readonly string[]).includes(key)
+				) {
+					updateFields.push(`${key} = $${paramCount}`);
+					values.push(value);
+					paramCount++;
 				}
 			});
 

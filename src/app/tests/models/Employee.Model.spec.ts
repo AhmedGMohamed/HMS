@@ -156,6 +156,48 @@ describe("EmployeeModel", () => {
 		);
 	});
 
+	it("should ignore non-allowlisted keys in updateEmployee", async () => {
+		const employee_id = 1;
+		// Only `name` is allowlisted here; the crafted key, the PK override
+		// attempt, and the unknown column must never reach the SQL text.
+		const dto = {
+			name: "Updated Name",
+			employee_id: 999,
+			"name = $1, is_active = false --": "pwned",
+			unknown_column: "x"
+		} as unknown as Partial<CreateEmployeeDTO>;
+		mockPoolQuery.and.returnValue(
+			Promise.resolve({ rows: [{ employee_id, name: "Updated Name" }] })
+		);
+
+		await EmployeeModel.updateEmployee(employee_id, dto);
+
+		expect(mockPoolQuery).toHaveBeenCalledWith(
+			"UPDATE Employee SET name = $1 WHERE employee_id = $2 RETURNING *",
+			["Updated Name", employee_id]
+		);
+		const sql = mockPoolQuery.calls.argsFor(0)[0] as string;
+		expect(sql).not.toContain("is_active = false");
+		expect(sql).not.toContain("unknown_column");
+	});
+
+	it("should throw when updateEmployee receives only non-allowlisted keys", async () => {
+		const dto = {
+			employee_id: 999,
+			"name = $1, is_active = false --": "pwned"
+		} as unknown as Partial<CreateEmployeeDTO>;
+
+		let error: unknown;
+		try {
+			await EmployeeModel.updateEmployee(1, dto);
+		} catch (e) {
+			error = e;
+		}
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toBe("No fields to update");
+		expect(mockPoolQuery).not.toHaveBeenCalled();
+	});
+
 	it("should delete an employee", async () => {
 		mockPoolQuery.and.returnValue(Promise.resolve({ rows: [] }));
 

@@ -59,6 +59,23 @@ const PENDING_GROUP_SORT_COLUMNS = {
 	totalAmount: "total_amount"
 } as const;
 
+/**
+ * Columns `updatePayment` may set. Keys come from `Object.entries(dto)`
+ * where `dto` is the raw request body, so only these may be interpolated
+ * as SQL identifiers. Excludes the `payment_id` PK and the system-managed
+ * `is_paid` / `is_void` / timestamp columns, which are only changed by
+ * `markPaymentAsPaid` / `voidPayment`.
+ */
+const EDITABLE_COLUMNS = [
+	"employee_id",
+	"payment_amount",
+	"extra_payment_type",
+	"payment_type",
+	"percentage_scope",
+	"extra_amount",
+	"paid_by_user_id"
+] as const;
+
 function buildPendingWhere(filters: PendingPaymentFilters): {
 	where: string;
 	params: unknown[];
@@ -317,7 +334,10 @@ export default class EmployeePaymentModel {
 		let index = 1;
 
 		Object.entries(dto).forEach(([key, value]) => {
-			if (value !== undefined) {
+			if (
+				value !== undefined &&
+				(EDITABLE_COLUMNS as readonly string[]).includes(key)
+			) {
 				fields.push(`${key} = $${index}`);
 				values.push(value);
 				index++;
