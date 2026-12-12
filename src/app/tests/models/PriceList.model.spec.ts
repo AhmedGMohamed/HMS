@@ -1,5 +1,13 @@
 import { PriceListModel } from "../../models/PriceList.model.js";
+import { query } from "../../models/database/connection.js";
 import { TestData, dbHelper } from "../helpers/db.helper.js";
+
+async function idleInTransactionCount(): Promise<number> {
+	const result = await query(
+		"SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+	);
+	return result.rows[0].count;
+}
 
 describe("PriceListModel", () => {
 	let priceListModel: PriceListModel;
@@ -104,6 +112,21 @@ describe("PriceListModel", () => {
 			expect(defaultLists.length).toBe(1);
 			expect(defaultLists[0].name).toBe("New Default List");
 		});
+
+		it("should roll back the unset-default update when the insert fails", async () => {
+			await expectAsync(
+				priceListModel.createPriceList({
+					name: "Rollback List",
+					is_default: "not-a-boolean" as unknown as boolean
+				})
+			).toBeRejectedWithError(/invalid input syntax for type boolean/);
+
+			const defaultList = await priceListModel.getDefaultPriceList();
+			expect(defaultList.pricelist_id).toBe(
+				insertedData.priceLists[0].pricelist_id
+			);
+			expect(await idleInTransactionCount()).toBe(0);
+		});
 	});
 
 	describe("updatePriceList", () => {
@@ -135,6 +158,22 @@ describe("PriceListModel", () => {
 					.is_default
 			).toBeTrue();
 		});
+
+		it("should reject unsetting the default and leave it unchanged", async () => {
+			const seededList = insertedData.priceLists[0];
+
+			await expectAsync(
+				priceListModel.updatePriceList(seededList.pricelist_id, {
+					is_default: false
+				})
+			).toBeRejectedWithError("Cannot unset the default price list");
+
+			const unchanged = await priceListModel.getPriceListById(
+				seededList.pricelist_id
+			);
+			expect(unchanged.is_default).toBeTrue();
+			expect(await idleInTransactionCount()).toBe(0);
+		});
 	});
 
 	describe("deletePriceList", () => {
@@ -153,6 +192,98 @@ describe("PriceListModel", () => {
 			await expectAsync(
 				priceListModel.deletePriceList(seededList.pricelist_id)
 			).toBeRejectedWithError("Cannot delete the default price list");
+		});
+
+		it("should delete a freshly created unreferenced price list", async () => {
+			const created = await priceListModel.createPriceList({
+				name: "Disposable List",
+				is_default: false
+			});
+
+			await priceListModel.deletePriceList(created.pricelist_id);
+
+			await expectAsync(
+				priceListModel.getPriceListById(created.pricelist_id)
+			).toBeRejectedWithError("Price list not found");
+		});
+
+		it("should not delete a price list referenced by service prices", async () => {
+			const created = await priceListModel.createPriceList({
+				name: "Referenced List",
+				is_default: false
+			});
+			await priceListModel.setPricesForList(created.pricelist_id, {
+				services: [{ service_id: insertedData.services[0].service_id, price: 123 }]
+			});
+
+			await expectAsync(
+				priceListModel.deletePriceList(created.pricelist_id)
+			).toBeRejectedWithError(/Cannot delete this price list/);
+
+			const stillThere = await priceListModel.getPriceListById(
+				created.pricelist_id
+			);
+			expect(stillThere.pricelist_id).toBe(created.pricelist_id);
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+	});
+
+	describe("setPricesForList", () => {
+		const servicePrice = async (pricelistId: number, serviceId: number) => {
+			const result = await query(
+				"SELECT price FROM ServicePrice WHERE pricelist_id = $1 AND service_id = $2",
+				[pricelistId, serviceId]
+			);
+			return result.rows[0]?.price ?? null;
+		};
+
+		it("should upsert and remove service prices", async () => {
+			const created = await priceListModel.createPriceList({
+				name: "Bulk List",
+				is_default: false
+			});
+			const serviceId = insertedData.services[1].service_id;
+
+			const upserted = await priceListModel.setPricesForList(
+				created.pricelist_id,
+				{ services: [{ service_id: serviceId, price: 555 }] }
+			);
+			expect(upserted.removed_prices).toBe(0);
+			expect(await servicePrice(created.pricelist_id, serviceId)).toBe(555);
+
+			const removed = await priceListModel.setPricesForList(
+				created.pricelist_id,
+				{ services: [{ service_id: serviceId, price: null }] }
+			);
+			expect(removed.removed_prices).toBe(1);
+			expect(await servicePrice(created.pricelist_id, serviceId)).toBeNull();
+		});
+
+		it("should roll back earlier entries when a later entry fails", async () => {
+			const created = await priceListModel.createPriceList({
+				name: "Atomic Bulk List",
+				is_default: false
+			});
+			const serviceId = insertedData.services[1].service_id;
+
+			await expectAsync(
+				priceListModel.setPricesForList(created.pricelist_id, {
+					services: [{ service_id: serviceId, price: 777 }],
+					drug_shipments: [
+						{ shipment_id: "bad" as unknown as number, price: 10 }
+					]
+				})
+			).toBeRejectedWithError(/invalid input syntax for type integer/);
+
+			expect(await servicePrice(created.pricelist_id, serviceId)).toBeNull();
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+
+		it("should reject an unknown price list", async () => {
+			await expectAsync(
+				priceListModel.setPricesForList(999999, { services: [] })
+			).toBeRejectedWithError("Price list not found");
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
 
