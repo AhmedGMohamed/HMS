@@ -1,4 +1,5 @@
 import DoctorModel from "../../models/Doctor.model.js";
+import type { CreateDoctorDTO } from "../../utils/types/employees.d.js";
 import { query } from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
@@ -115,6 +116,95 @@ describe("DoctorModel", () => {
 
 			expect(rows[0].name).toBe("Dr. Sarah Johnson");
 			expect(rows[rows.length - 1].name).toBe("Dr. John Smith");
+		});
+	});
+
+	const idleInTransactionCount = async (): Promise<number> => {
+		const result = await query(
+			`SELECT COUNT(*)::int AS count FROM pg_stat_activity
+			 WHERE usename = current_user AND state = 'idle in transaction'`
+		);
+		return result.rows[0].count as number;
+	};
+
+	const doctorDto = (
+		name: string,
+		overrides: Partial<CreateDoctorDTO> = {}
+	): CreateDoctorDTO => ({
+		name,
+		is_facility_employee: false,
+		hire_date: "2024-01-01",
+		employee_type: "doctor",
+		need_clock_in: false,
+		shift_start_time: new Date("2024-01-01T08:00:00Z"),
+		shift_end_time: new Date("2024-01-01T16:00:00Z"),
+		doctor_type: "attending",
+		is_active: true,
+		...overrides
+	});
+
+	describe("createDoctor", () => {
+		it("should roll back the employee insert when the doctor insert fails", async () => {
+			await expectAsync(
+				DoctorModel.createDoctor(
+					doctorDto("Dr. Tx Rollback", {
+						daily_pay: "not-a-number" as unknown as number
+					})
+				)
+			).toBeRejectedWithError(/invalid input syntax/);
+
+			const count = await query(
+				"SELECT COUNT(*)::int AS count FROM Employee WHERE name = $1",
+				["Dr. Tx Rollback"]
+			);
+			expect(count.rows[0].count).toBe(0);
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+	});
+
+	describe("updateDoctor", () => {
+		it("should roll back the employee update when the doctor update fails", async () => {
+			const doctorId = insertedData.doctors[0].doctor_id;
+			await expectAsync(
+				DoctorModel.updateDoctor(doctorId, {
+					name: "Dr. Renamed Should Not Persist",
+					daily_pay: "not-a-number" as unknown as number
+				})
+			).toBeRejectedWithError(/invalid input syntax/);
+
+			const doctor = await DoctorModel.getDoctorById(doctorId);
+			expect(doctor!.name).toBe("Dr. John Smith");
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+
+		it("should apply a valid rename across both tables", async () => {
+			const doctorId = insertedData.doctors[0].doctor_id;
+			const updated = await DoctorModel.updateDoctor(doctorId, {
+				name: "Dr. John Renamed"
+			});
+			expect(updated!.name).toBe("Dr. John Renamed");
+			const doctor = await DoctorModel.getDoctorById(doctorId);
+			expect(doctor!.name).toBe("Dr. John Renamed");
+		});
+	});
+
+	describe("deleteDoctor", () => {
+		it("should delete a freshly created doctor from both tables", async () => {
+			const created = await DoctorModel.createDoctor(
+				doctorDto("Dr. Delete Me", { doctor_type: "referring" })
+			);
+			const idRow = await query(
+				"SELECT doctor_id FROM Doctor WHERE employee_id = $1",
+				[created.employee_id]
+			);
+			const doctorId = idRow.rows[0].doctor_id as number;
+			await DoctorModel.deleteDoctor(doctorId);
+			expect(await DoctorModel.getDoctorById(doctorId)).toBeNull();
+		});
+
+		it("should resolve for an unknown doctor without leaking a transaction", async () => {
+			await DoctorModel.deleteDoctor(999999);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
 });
