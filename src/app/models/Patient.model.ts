@@ -628,228 +628,232 @@ export class PatientModel {
 		data: AdmitPatientDTO,
 		userId: number
 	): Promise<{ admission: PatientHistory; bill: Bill }> {
-		await query("BEGIN");
-		try {
-			// Check if patient exists
-			const patient = await this.getPatientById(data.patient_id);
-			if (!patient) {
-				throw new Error("Patient not found");
-			}
+		return withTransaction(async (client) =>
+			this.admitPatientTx(data, userId, executorFromClient(client))
+		);
+	}
 
-			// Check if patient is already admitted
-			const currentAdmission = await this.getCurrentAdmission(
-				data.patient_id
+	private async admitPatientTx(
+		data: AdmitPatientDTO,
+		userId: number,
+		exec: QueryExecutor
+	): Promise<{ admission: PatientHistory; bill: Bill }> {
+		// Check if patient exists
+		const patient = await this.getPatientById(data.patient_id, exec);
+		if (!patient) {
+			throw new Error("Patient not found");
+		}
+
+		// Check if patient is already admitted
+		const currentAdmission = await this.getCurrentAdmission(
+			data.patient_id, exec
+		);
+		if (currentAdmission) {
+			throw new Error("Patient is already admitted");
+		}
+
+		// Validate attending doctors
+		for (const doctorId of data.attending_doctors) {
+			const doctorCheck = await exec(
+				"SELECT doctor_id FROM Doctor WHERE doctor_id = $1 AND is_active = true",
+				[doctorId]
 			);
-			if (currentAdmission) {
-				throw new Error("Patient is already admitted");
+			if (doctorCheck.rows.length === 0) {
+				throw new Error("Doctor not found");
 			}
+		}
 
-			// Validate attending doctors
-			for (const doctorId of data.attending_doctors) {
-				const doctorCheck = await query(
-					"SELECT doctor_id FROM Doctor WHERE doctor_id = $1 AND is_active = true",
-					[doctorId]
+		// Validate attending nurses if provided
+		if (data.attending_nurses && data.attending_nurses.length > 0) {
+			for (const nurseId of data.attending_nurses) {
+				const nurseCheck = await exec(
+					"SELECT employee_id FROM Employee WHERE employee_id = $1 AND is_active = true AND employee_type = 'nurse'",
+					[nurseId]
 				);
-				if (doctorCheck.rows.length === 0) {
-					throw new Error("Doctor not found");
+				if (nurseCheck.rows.length === 0) {
+					throw new Error(`Nurse with ID ${nurseId} not found`);
 				}
 			}
+		}
 
-			// Validate attending nurses if provided
-			if (data.attending_nurses && data.attending_nurses.length > 0) {
-				for (const nurseId of data.attending_nurses) {
-					const nurseCheck = await query(
-						"SELECT employee_id FROM Employee WHERE employee_id = $1 AND is_active = true AND employee_type = 'nurse'",
-						[nurseId]
-					);
-					if (nurseCheck.rows.length === 0) {
-						throw new Error(`Nurse with ID ${nurseId} not found`);
-					}
-				}
+		// Validate price list if provided
+		let pricelistId = data.pricelist_id;
+		// For insurance patients, the insurance's pricelist is authoritative.
+		// Re-sync from the patient row (which itself mirrors insurance.pricelist_id).
+		if (patient.payment_type === "insurance" && patient.insurance_id) {
+			const insuranceCheck = await exec(
+				"SELECT insurance_id, pricelist_id FROM InsuranceCompany WHERE insurance_id = $1",
+				[patient.insurance_id]
+			);
+
+			if (insuranceCheck.rows.length === 0) {
+				throw new Error(`Insurance company with supplied ID does not exist`)
 			}
-
-			// Validate price list if provided
-			let pricelistId = data.pricelist_id;
-			// For insurance patients, the insurance's pricelist is authoritative.
-			// Re-sync from the patient row (which itself mirrors insurance.pricelist_id).
-			if (patient.payment_type === "insurance" && patient.insurance_id) {
-				const insuranceCheck = await query(
-					"SELECT insurance_id, pricelist_id FROM InsuranceCompany WHERE insurance_id = $1",
-					[patient.insurance_id]
-				);
-
-				if (insuranceCheck.rows.length === 0) {
-					throw new Error(`Insurance company with supplied ID does not exist`)
-				}
-				pricelistId = insuranceCheck.rows[0].pricelist_id
+			pricelistId = insuranceCheck.rows[0].pricelist_id
+		}
+		if (pricelistId) {
+			const plCheck = await exec(
+				"SELECT pricelist_id FROM PriceList WHERE pricelist_id = $1",
+				[pricelistId]
+			);
+			if (plCheck.rows.length === 0) {
+				throw new Error("Price list not found");
 			}
-			if (pricelistId) {
-				const plCheck = await query(
-					"SELECT pricelist_id FROM PriceList WHERE pricelist_id = $1",
-					[pricelistId]
-				);
-				if (plCheck.rows.length === 0) {
-					throw new Error("Price list not found");
-				}
-			} else {
-				// Get default price list if not provided
-				const defPl = await query(
-					"SELECT pricelist_id FROM PriceList WHERE is_default = true LIMIT 1"
-				);
-				if (defPl.rows.length > 0) {
-					pricelistId = defPl.rows[0].pricelist_id;
-				}
+		} else {
+			// Get default price list if not provided
+			const defPl = await exec(
+				"SELECT pricelist_id FROM PriceList WHERE is_default = true LIMIT 1"
+			);
+			if (defPl.rows.length > 0) {
+				pricelistId = defPl.rows[0].pricelist_id;
 			}
+		}
 
-			// Create bill first
-			const billSql = `
+		// Create bill first
+		const billSql = `
                 INSERT INTO Bill (
                     patient_id, total_amount, paid_amount, generated_at, issued_by_user_id
                 ) VALUES ($1, 0, 0, CURRENT_TIMESTAMP, $2)
                 RETURNING *;
             `;
-			const billResult = await query(billSql, [data.patient_id, userId]);
-			const bill = billResult.rows[0];
+		const billResult = await exec(billSql, [data.patient_id, userId]);
+		const bill = billResult.rows[0];
 
-			// Create patient history entry with quick_check from admission data
-			const historySql = `
+		// Create patient history entry with quick_check from admission data
+		const historySql = `
                 INSERT INTO PatientHistory (
                     patient_id, bill_id, quick_check, diagnosis, admission_time, pricelist_id
                 ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
                 RETURNING *;
             `;
-			const historyResult = await query(historySql, [
-				data.patient_id,
-				bill.bill_id,
-				data.quick_check || false, // Use quick_check from admission data
-				data.diagnosis,
-				pricelistId
-			]);
-			const admission = historyResult.rows[0];
+		const historyResult = await exec(historySql, [
+			data.patient_id,
+			bill.bill_id,
+			data.quick_check || false, // Use quick_check from admission data
+			data.diagnosis,
+			pricelistId
+		]);
+		const admission = historyResult.rows[0];
 
-			const today = new Date().toISOString().split("T")[0];
-			const now = new Date();
+		const today = new Date().toISOString().split("T")[0];
+		const now = new Date();
 
-			// Add attending doctors to PatientDoctor
-			for (const doctorId of data.attending_doctors) {
-				await query(
-					`INSERT INTO PatientDoctor (patient_id, doctor_id) VALUES ($1, $2) ON CONFLICT (patient_id, doctor_id) DO UPDATE SET
-					assigned_at = NOW(), unassigned_at = NULL`,
-					[data.patient_id, doctorId]
-				);
+		// Add attending doctors to PatientDoctor
+		for (const doctorId of data.attending_doctors) {
+			await exec(
+				`INSERT INTO PatientDoctor (patient_id, doctor_id) VALUES ($1, $2) ON CONFLICT (patient_id, doctor_id) DO UPDATE SET
+				assigned_at = NOW(), unassigned_at = NULL`,
+				[data.patient_id, doctorId]
+			);
 
-				await query(
-					`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
+			await exec(
+				`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
                  	VALUES ($1, $2, $3, 1.0)
                  	ON CONFLICT (employee_id, patient_id, work_date) DO UPDATE SET
                  	   hours_worked = GREATEST(DailyStaffAssignment.hours_worked, EXCLUDED.hours_worked)`,
-					[doctorId, data.patient_id, today]
+				[doctorId, data.patient_id, today]
+			);
+		}
+
+		// Add attending nurses to PatientNurse if provided
+		if (data.attending_nurses && data.attending_nurses.length > 0) {
+			for (const nurseId of data.attending_nurses) {
+				await exec(
+					`INSERT INTO PatientNurse (patient_id, nurse_id) VALUES ($1, $2) ON CONFLICT (patient_id, nurse_id) DO UPDATE SET
+					assigned_at = NOW(), unassigned_at = NULL`,
+					[data.patient_id, nurseId]
 				);
-			}
 
-			// Add attending nurses to PatientNurse if provided
-			if (data.attending_nurses && data.attending_nurses.length > 0) {
-				for (const nurseId of data.attending_nurses) {
-					await query(
-						`INSERT INTO PatientNurse (patient_id, nurse_id) VALUES ($1, $2) ON CONFLICT (patient_id, nurse_id) DO UPDATE SET
-						assigned_at = NOW(), unassigned_at = NULL`,
-						[data.patient_id, nurseId]
-					);
+				const admissionTime = new Date(admission.admission_time);
+				// let hoursWorked = 1.0;
 
-					const admissionTime = new Date(admission.admission_time);
-					// let hoursWorked = 1.0;
+				if (admissionTime.toISOString().split("T")[0] < today) {
+					// hoursWorked = 24.0;
+				} else {
+					// hoursWorked = Math.max(
+					// 	1.0,
+					// 	(now.getTime() - admissionTime.getTime()) / 3600000
+					// );
+				}
 
-					if (admissionTime.toISOString().split("T")[0] < today) {
-						// hoursWorked = 24.0;
-					} else {
-						// hoursWorked = Math.max(
-						// 	1.0,
-						// 	(now.getTime() - admissionTime.getTime()) / 3600000
-						// );
-					}
-
-					await query(
-						`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
+				await exec(
+					`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
                      	VALUES ($1, $2, $3, 1.0)
                      	ON CONFLICT (employee_id, patient_id, work_date) DO UPDATE SET
                      	   hours_worked = GREATEST(DailyStaffAssignment.hours_worked, EXCLUDED.hours_worked)`,
-						[nurseId, data.patient_id, today]
+					[nurseId, data.patient_id, today]
+				);
+			}
+		}
+
+		// Mark patient as active
+		await exec(
+			"UPDATE Patient SET is_active = true WHERE patient_id = $1",
+			[data.patient_id]
+		);
+
+		// Auto-add services only if NOT a quick check
+		if (!data.quick_check) {
+			await this.addAutoAdmissionServices(
+				data.patient_id,
+				bill.bill_id,
+				userId, exec
+			);
+		}
+
+		if (patient.referring_doctor_id) {
+			const referringDoctorId = patient.referring_doctor_id;
+			const doctorResult = await exec(
+				`SELECT d.doctor_id, d.referral_bonus, d.payment_calculation, e.extra_payment_type, 
+				        e.percentage_scope, e.employee_type
+				 FROM Doctor d 
+				 JOIN Employee e ON d.doctor_id = e.employee_id
+				 WHERE d.doctor_id = $1 AND d.referral_bonus > 0`,
+				[referringDoctorId]
+			);
+
+			if (doctorResult.rows.length > 0) {
+				const doctor = doctorResult.rows[0];
+				const paymentAmount = doctor.referral_bonus;
+
+				if (paymentAmount > 0) {
+					const payment: CreateEmployeePaymentDTO = {
+						employee_id: doctor.doctor_id,
+						payment_amount: 0.0,
+						payment_type: "referral",
+						extra_payment_type:
+							doctor.extra_payment_type || "per_patient",
+						extra_amount: paymentAmount,
+						percentage_scope: doctor.percentage_scope,
+						paid_by_user_id: null
+					};
+
+					const workDate = new Date(admission.admission_time)
+						.toISOString()
+						.split("T")[0];
+
+					const associations: PaymentPatientAssociation[] = [
+						{
+							patient_id: data.patient_id,
+							patient_history_id:
+								admission.patient_history_id,
+							work_date: workDate,
+							hours_worked: 0.0,
+							payment_amount: paymentAmount,
+							payment_type: "referral"
+						}
+					];
+
+					await EmployeePaymentModel.createPaymentWithPatients(
+						payment,
+						associations, exec
 					);
 				}
 			}
-
-			// Mark patient as active
-			await query(
-				"UPDATE Patient SET is_active = true WHERE patient_id = $1",
-				[data.patient_id]
-			);
-
-			// Auto-add services only if NOT a quick check
-			if (!data.quick_check) {
-				await this.addAutoAdmissionServices(
-					data.patient_id,
-					bill.bill_id,
-					userId
-				);
-			}
-
-			if (patient.referring_doctor_id) {
-				const referringDoctorId = patient.referring_doctor_id;
-				const doctorResult = await query(
-					`SELECT d.doctor_id, d.referral_bonus, d.payment_calculation, e.extra_payment_type, 
-					        e.percentage_scope, e.employee_type
-					 FROM Doctor d 
-					 JOIN Employee e ON d.doctor_id = e.employee_id
-					 WHERE d.doctor_id = $1 AND d.referral_bonus > 0`,
-					[referringDoctorId]
-				);
-
-				if (doctorResult.rows.length > 0) {
-					const doctor = doctorResult.rows[0];
-					const paymentAmount = doctor.referral_bonus;
-
-					if (paymentAmount > 0) {
-						const payment: CreateEmployeePaymentDTO = {
-							employee_id: doctor.doctor_id,
-							payment_amount: 0.0,
-							payment_type: "referral",
-							extra_payment_type:
-								doctor.extra_payment_type || "per_patient",
-							extra_amount: paymentAmount,
-							percentage_scope: doctor.percentage_scope,
-							paid_by_user_id: null
-						};
-
-						const workDate = new Date(admission.admission_time)
-							.toISOString()
-							.split("T")[0];
-
-						const associations: PaymentPatientAssociation[] = [
-							{
-								patient_id: data.patient_id,
-								patient_history_id:
-									admission.patient_history_id,
-								work_date: workDate,
-								hours_worked: 0.0,
-								payment_amount: paymentAmount,
-								payment_type: "referral"
-							}
-						];
-
-						await EmployeePaymentModel.createPaymentWithPatients(
-							payment,
-							associations
-						);
-					}
-				}
-			}
-
-			await query("COMMIT");
-			return { admission, bill };
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
+
+		await exec("COMMIT");
+		return { admission, bill };
 	}
 
 	async dischargePatient(
@@ -1767,9 +1771,10 @@ export class PatientModel {
 	private async addAutoAdmissionServices(
 		patientId: number,
 		billId: number,
-		userId: number
+		userId: number,
+		exec: QueryExecutor = query
 	): Promise<void> {
-		const currentAdmission = await this.getCurrentAdmission(patientId);
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
 		if (!currentAdmission) {
 			throw new Error("Patient is not currently admitted");
 		}
@@ -1786,7 +1791,7 @@ export class PatientModel {
             JOIN PriceList pl ON sp.pricelist_id = pl.pricelist_id
             WHERE s.auto_add_on_admission = true AND pl.pricelist_id = $1;
         `;
-		const autoServicesResult = await query(autoServicesSql, [pricelistId]);
+		const autoServicesResult = await exec(autoServicesSql, [pricelistId]);
 
 		if (autoServicesResult.rows.length === 0) {
 			return; // No services to auto-add
@@ -1795,7 +1800,7 @@ export class PatientModel {
 		for (const service of autoServicesResult.rows) {
 			// Add to active patient services
 			const isOnce = service.service_type === "once";
-			const insertedServiceResult = await query(
+			const insertedServiceResult = await exec(
 				`INSERT INTO ActivePatientService (patient_id, patient_history_id, service_id, start_date,${isOnce ? " end_date," : ""
 				} is_active, last_renewed) 
                  	 VALUES ($1, $2, $3, CURRENT_TIMESTAMP,${isOnce ? " CURRENT_TIMESTAMP," : ""
@@ -1806,7 +1811,7 @@ export class PatientModel {
 			const insertedService = insertedServiceResult.rows[0];
 
 			// Add to bill details
-			await query(
+			await exec(
 				`INSERT INTO BillDetail (
                     bill_id, active_service_id, service_id, quantity, unit_price, 
                     charge_type, sale_type, generated_at
@@ -1824,21 +1829,22 @@ export class PatientModel {
 				patientId,
 				service.service_id,
 				billId,
-				userId
+				userId, exec
 			);
 		}
 
 		// Update bill total
-		await this.updateBillTotal(billId);
+		await this.updateBillTotal(billId, exec);
 	}
 
 	private async addServiceDrugsToPatient(
 		patientId: number,
 		serviceId: number,
 		billId: number,
-		userId: number
+		userId: number,
+		exec: QueryExecutor = query
 	): Promise<void> {
-		const currentAdmission = await this.getCurrentAdmission(patientId);
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
 		if (!currentAdmission) {
 			throw new Error("Patient is not currently admitted");
 		}
@@ -1864,7 +1870,7 @@ export class PatientModel {
             ) sp ON dc.drug_id = sp.drug_id
             WHERE sd.service_id = $2;
         `;
-		const serviceDrugsResult = await query(serviceDrugsSql, [
+		const serviceDrugsResult = await exec(serviceDrugsSql, [
 			pricelistId,
 			serviceId
 		]);
@@ -1876,7 +1882,7 @@ export class PatientModel {
 				drugInfo.sale_quantity,
 				billId,
 				userId,
-				"service"
+				"service", exec
 			);
 		}
 	}
@@ -1887,9 +1893,10 @@ export class PatientModel {
 		quantity: number,
 		billId: number,
 		userId: number,
-		chargeType: string = "drug"
+		chargeType: string = "drug",
+		exec: QueryExecutor = query
 	): Promise<void> {
-		const currentAdmission = await this.getCurrentAdmission(patientId);
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
 		if (!currentAdmission) {
 			throw new Error("Patient is not currently admitted");
 		}
@@ -1908,7 +1915,7 @@ export class PatientModel {
             WHERE ds.drug_id = $1 AND ds.quantity > 0 AND pl.pricelist_id = $2
             ORDER BY ds.expiry_date ASC;
         `;
-		const shipmentsResult = await query(availableShipmentsSql, [
+		const shipmentsResult = await exec(availableShipmentsSql, [
 			drugId,
 			pricelistId
 		]);
@@ -1937,7 +1944,7 @@ export class PatientModel {
                 ) VALUES ($1, 'patient', $2, $3, $4, $5)
                 RETURNING transaction_id;
             `;
-			const transactionResult = await query(transactionSql, [
+			const transactionResult = await exec(transactionSql, [
 				shipment.shipment_id,
 				quantityToTake,
 				shipment.price,
@@ -1946,12 +1953,12 @@ export class PatientModel {
 			]);
 
 			// Update shipment quantity
-			await query(
+			await exec(
 				"UPDATE DrugShipment SET quantity = quantity - $1 WHERE shipment_id = $2",
 				[quantityToTake, shipment.shipment_id]
 			);
 
-			const currentAdmission = await this.getCurrentAdmission(patientId);
+			const currentAdmission = await this.getCurrentAdmission(patientId, exec);
 
 			if (!currentAdmission) {
 				throw new Error(
@@ -1960,7 +1967,7 @@ export class PatientModel {
 			}
 
 			// Create drug usage record
-			await query(
+			await exec(
 				`INSERT INTO DrugUsage (
                     patient_id, drug_id, transaction_id, patient_history_id, remaining_quantity
                 ) VALUES ($1, $2, $3, $4, $5)`,
@@ -1974,7 +1981,7 @@ export class PatientModel {
 			);
 
 			// Add to bill details
-			await query(
+			await exec(
 				`INSERT INTO BillDetail (
                     bill_id, drug_shipment_id, quantity, unit_price, 
                     charge_type, sale_type, generated_at
@@ -1993,11 +2000,11 @@ export class PatientModel {
 		}
 
 		// Update bill total
-		await this.updateBillTotal(billId);
+		await this.updateBillTotal(billId, exec);
 	}
 
-	private async updateBillTotal(billId: number): Promise<void> {
-		await BillModel.recalculateTotal(billId);
+	private async updateBillTotal(billId: number, exec: QueryExecutor = query): Promise<void> {
+		await BillModel.recalculateTotal(billId, exec);
 	}
 
 	private async getPatientBill(billId: number): Promise<Bill> {

@@ -218,6 +218,76 @@ describe("PatientModel", () => {
 		});
 	});
 
+	describe("admitPatient", () => {
+		it("should admit a discharged patient with admission, bill and staff assignments", async () => {
+			const seeded = insertedData.patients[1];
+			// quick_check omitted on purpose: the auto-admission-services
+			// path re-reads the current admission, which only works if it
+			// runs on the transaction executor (uncommitted row).
+			const result = await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Admitted for observation",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			expect(result.admission.diagnosis).toBe("Admitted for observation");
+			expect(result.bill.bill_id).toBeDefined();
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			expect(admission!.patient_history_id).toBe(
+				result.admission.patient_history_id
+			);
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.is_active).toBe(true);
+		});
+
+		it("should reject an unknown doctor and admit nothing", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.admitPatient(
+					{
+						patient_id: seeded.patient_id,
+						diagnosis: "Should not persist",
+						attending_doctors: [999999],
+						attending_nurses: []
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Doctor not found");
+
+			expect(
+				await patientModel.getCurrentAdmission(seeded.patient_id)
+			).toBeNull();
+		});
+
+		it("should reject a second admission without leaking an open transaction", async () => {
+			const seeded = insertedData.patients[0];
+
+			await expectAsync(
+				patientModel.admitPatient(
+					{
+						patient_id: seeded.patient_id,
+						diagnosis: "Duplicate admission",
+						attending_doctors: [insertedData.doctors[0].doctor_id],
+						attending_nurses: []
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Patient is already admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
 	describe("searchPatients", () => {
 		it("should find patients by exact name match", async () => {
 			const result = await patientModel.searchPatients("John Patient");

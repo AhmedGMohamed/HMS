@@ -1,5 +1,5 @@
 // src/app/models/EmployeePayment.model.ts
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
 	EmployeePayment,
 	CreateEmployeePaymentDTO,
@@ -303,7 +303,8 @@ export default class EmployeePaymentModel {
 	}
 
 	static async createPayment(
-		dto: CreateEmployeePaymentDTO
+		dto: CreateEmployeePaymentDTO,
+		exec: QueryExecutor = query
 	): Promise<EmployeePayment> {
 		const sql = `
       INSERT INTO EmployeePayment (
@@ -321,7 +322,7 @@ export default class EmployeePaymentModel {
 			dto.extra_amount,
 			dto.paid_by_user_id
 		];
-		const { rows } = await query(sql, values);
+		const { rows } = await exec(sql, values);
 		return rows[0];
 	}
 
@@ -385,40 +386,46 @@ export default class EmployeePaymentModel {
 
 	static async createPaymentWithPatients(
 		paymentData: CreateEmployeePaymentDTO,
-		patientAssociations: PaymentPatientAssociation[]
+		patientAssociations: PaymentPatientAssociation[],
+		exec?: QueryExecutor
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Create the payment record
-			const paymentResult = await this.createPayment(paymentData);
-			const paymentId = paymentResult.payment_id;
+		if (exec) {
+			return this.createPaymentWithPatientsTx(paymentData, patientAssociations, exec);
+		}
+		return withTransaction(async (client) =>
+			this.createPaymentWithPatientsTx(paymentData, patientAssociations, executorFromClient(client))
+		);
+	}
 
-			// Create patient associations
-			for (const association of patientAssociations) {
-				await query(
-					`INSERT INTO EmployeePaymentPatient (
+	private static async createPaymentWithPatientsTx(
+		paymentData: CreateEmployeePaymentDTO,
+		patientAssociations: PaymentPatientAssociation[],
+		exec: QueryExecutor
+	): Promise<any> {
+		const paymentResult = await this.createPayment(paymentData, exec);
+		const paymentId = paymentResult.payment_id;
+
+		// Create patient associations
+		for (const association of patientAssociations) {
+			await exec(
+				`INSERT INTO EmployeePaymentPatient (
                 		    payment_id, patient_id, patient_history_id, work_date,
                 		    hours_worked, payment_amount, payment_type, active_service_id
                 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-					[
-						paymentId,
-						association.patient_id,
-						association.patient_history_id,
-						association.work_date,
-						association.hours_worked,
-						association.payment_amount,
-						association.payment_type,
-						association.active_service_id || null
-					]
-				);
-			}
-
-			await query("COMMIT");
-			return paymentResult;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+				[
+					paymentId,
+					association.patient_id,
+					association.patient_history_id,
+					association.work_date,
+					association.hours_worked,
+					association.payment_amount,
+					association.payment_type,
+					association.active_service_id || null
+				]
+			);
 		}
+
+		return paymentResult;
 	}
 
 	static async removeServicePayments(activeServiceId: number): Promise<void> {
