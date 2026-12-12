@@ -1,5 +1,10 @@
 // src/app/models/Insurance.model.ts
-import { query } from "./database/connection.js";
+import {
+	query,
+	withTransaction,
+	executorFromClient,
+	type QueryExecutor,
+} from "./database/connection.js";
 import {
 	InsuranceCompany,
 	InsurancePayment,
@@ -81,7 +86,8 @@ class InsuranceModel {
 	}
 
 	async getInsuranceCompanyById(
-		insuranceId: number
+		insuranceId: number,
+		exec: QueryExecutor = query
 	): Promise<InsuranceCompany | null> {
 		const sql = `
             SELECT 
@@ -94,7 +100,7 @@ class InsuranceModel {
             WHERE ic.insurance_id = $1
             GROUP BY ic.insurance_id, pl.name;
         `;
-		const { rows } = await query(sql, [insuranceId]);
+		const { rows } = await exec(sql, [insuranceId]);
 		if (rows.length === 0) return null;
 
 		return {
@@ -141,11 +147,13 @@ class InsuranceModel {
 	async updateInsuranceCompany(
 		data: UpdateInsuranceCompanyDTO
 	): Promise<InsuranceCompany | null> {
-		await query("BEGIN");
-		try {
+		return await withTransaction(async (client) => {
+			const exec = executorFromClient(client);
+
 			// Check if insurance company exists
 			const existingInsurance = await this.getInsuranceCompanyById(
-				data.insurance_id
+				data.insurance_id,
+				exec
 			);
 			if (!existingInsurance) {
 				throw new Error("Insurance company not found");
@@ -153,7 +161,7 @@ class InsuranceModel {
 
 			// Validate pricelist if provided
 			if (data.pricelist_id) {
-				const pricelistCheck = await query(
+				const pricelistCheck = await exec(
 					"SELECT pricelist_id FROM PriceList WHERE pricelist_id = $1",
 					[data.pricelist_id]
 				);
@@ -179,25 +187,22 @@ class InsuranceModel {
 			});
 
 			if (updateFields.length === 0) {
+				// Returning here commits the (empty) transaction and releases
+				// the client. Previously this early return leaked the BEGIN.
 				return existingInsurance;
 			}
 
 			values.push(data.insurance_id);
 			const sql = `
-                UPDATE InsuranceCompany 
+                UPDATE InsuranceCompany
                 SET ${updateFields.join(", ")}
                 WHERE insurance_id = $${paramCount}
                 RETURNING *;
             `;
 
-			await query(sql, values);
-			await query("COMMIT");
-
-			return await this.getInsuranceCompanyById(data.insurance_id);
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+			await exec(sql, values);
+			return await this.getInsuranceCompanyById(data.insurance_id, exec);
+		});
 	}
 
 	async deleteInsuranceCompany(insuranceId: number): Promise<boolean> {

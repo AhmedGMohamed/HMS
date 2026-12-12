@@ -13,6 +13,7 @@ dotenv.config({
 
 let pool: pg.Pool;
 
+// Only used to connect DB-less, in case the database doesn't yet exist and needs initialization.
 export const pgPool = new pg.Pool({
 	user: process.env.DB_USER,
 	host: process.env.DB_HOST,
@@ -22,6 +23,8 @@ export const pgPool = new pg.Pool({
 
 switch (process.env.NODE_ENV) {
 	case "test":
+	case "dev":
+	case "development":
 		pool = new Pool({
 			user: process.env.DB_USER_TEST,
 			host: process.env.DB_HOST_TEST,
@@ -51,6 +54,20 @@ export const query = async (text: string, params?: unknown[]) => {
 		throw error;
 	}
 };
+
+/**
+ * Structural type satisfied by both the pooled `query` and a dedicated
+ * client's `query`, so helpers can accept either via a trailing optional
+ * `exec` parameter (defaulting to the pooled `query`) and run inside an
+ * ambient `withTransaction` when handed `executorFromClient(client)`.
+ */
+export interface QueryExecutor {
+	(text: string, params?: unknown[]): Promise<pg.QueryResult>;
+}
+
+export const executorFromClient = (
+	client: pg.PoolClient
+): QueryExecutor => (text, params) => client.query(text, params);
 
 /**
  * Runs `fn` inside a real transaction on a single dedicated client.
