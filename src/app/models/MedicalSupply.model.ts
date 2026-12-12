@@ -1,4 +1,4 @@
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
     MedicalSupply,
     CreateMedicalSupplyDTO,
@@ -46,14 +46,14 @@ export class MedicalSupplyModel {
         }
     }
 
-    async getMedicalSupplyById(supplyId: number): Promise<MedicalSupply | null> {
+    async getMedicalSupplyById(supplyId: number, exec: QueryExecutor = query): Promise<MedicalSupply | null> {
         try {
             const sql = `
                 SELECT * 
                 FROM MedicalSupply 
                 WHERE supply_id = $1;
             `;
-            const result = await query(sql, [supplyId]);
+            const result = await exec(sql, [supplyId]);
             return result.rows[0] || null;
         } catch (error) {
             throw error;
@@ -185,33 +185,34 @@ export class MedicalSupplyModel {
     }
 
     async deleteMedicalSupply(supplyId: number): Promise<void> {
-        try {
-            await query("BEGIN");
+        return withTransaction(async (client) =>
+            this.deleteMedicalSupplyTx(supplyId, executorFromClient(client))
+        );
+    }
 
-            // Check if supply exists
-            const existingSupply = await this.getMedicalSupplyById(supplyId);
-            if (!existingSupply) {
-                throw new Error("Medical supply not found");
-            }
-
-            // Check if supply has any shipments
-            const shipments = await query(
-                "SELECT shipment_id FROM MedicalSupplyShipment WHERE supply_id = $1",
-                [supplyId]
-            );
-
-            if (shipments.rows.length > 0) {
-                throw new Error("Cannot delete medical supply with existing shipments");
-            }
-
-            // Delete supply
-            await query("DELETE FROM MedicalSupply WHERE supply_id = $1", [supplyId]);
-
-            await query("COMMIT");
-        } catch (error) {
-            await query("ROLLBACK");
-            throw error;
+    private async deleteMedicalSupplyTx(
+        supplyId: number,
+        exec: QueryExecutor
+    ): Promise<void> {
+        // Check if supply exists
+        const existingSupply = await this.getMedicalSupplyById(supplyId, exec);
+        if (!existingSupply) {
+            throw new Error("Medical supply not found");
         }
+
+        // Check if supply has any shipments
+        const shipments = await exec(
+            "SELECT shipment_id FROM MedicalSupplyShipment WHERE supply_id = $1",
+            [supplyId]
+        );
+
+        if (shipments.rows.length > 0) {
+            throw new Error("Cannot delete medical supply with existing shipments");
+        }
+
+        // Delete supply
+        await exec("DELETE FROM MedicalSupply WHERE supply_id = $1", [supplyId]);
+
     }
 
     async searchMedicalSupplies(searchTerm: string): Promise<MedicalSupplySearchResult[]> {

@@ -1,5 +1,5 @@
 // src/app/models/MedicalSupplyUsage.model.ts
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
     MedicalSupplyUsageWithDetails,
     CreateMedicalSupplyUsageDTO,
@@ -37,7 +37,8 @@ export class MedicalSupplyUsageModel {
     }
 
     async getMedicalSupplyUsageById(
-        usageId: number
+        usageId: number,
+        exec: QueryExecutor = query
     ): Promise<MedicalSupplyUsageWithDetails | null> {
         try {
             const sql = `
@@ -52,7 +53,7 @@ export class MedicalSupplyUsageModel {
                 JOIN Patient p ON msu.patient_id = p.patient_id
                 WHERE msu.usage_id = $1;
             `;
-            const result = await query(sql, [usageId]);
+            const result = await exec(sql, [usageId]);
             return result.rows[0] || null;
         } catch (error) {
             throw error;
@@ -63,165 +64,168 @@ export class MedicalSupplyUsageModel {
         data: CreateMedicalSupplyUsageDTO,
         userId: number
     ): Promise<MedicalSupplyUsageWithDetails> {
-        try {
-            await query("BEGIN");
+        return withTransaction(async (client) =>
+            this.createMedicalSupplyUsageTx(data, userId, executorFromClient(client))
+        );
+    }
 
-            // Get supply details
-            const supplyResult = await query(
-                `
-                SELECT frequency, is_obligatory_continuous 
-                FROM MedicalSupply 
-                WHERE supply_id = $1
-            `,
-                [data.supply_id]
-            );
+    private async createMedicalSupplyUsageTx(
+        data: CreateMedicalSupplyUsageDTO,
+        userId: number,
+        exec: QueryExecutor
+    ): Promise<MedicalSupplyUsageWithDetails> {
+        // Get supply details
+        const supplyResult = await exec(
+            `
+            SELECT frequency, is_obligatory_continuous
+            FROM MedicalSupply
+            WHERE supply_id = $1
+        `,
+            [data.supply_id]
+        );
 
-            if (supplyResult.rows.length === 0) {
-                throw new Error("Medical supply not found");
-            }
-
-            // Verify patient exists
-            const patientResult = await query(
-                "SELECT patient_id FROM Patient WHERE patient_id = $1",
-                [data.patient_id]
-            );
-
-            if (patientResult.rows.length === 0) {
-                throw new Error("Patient not found");
-            }
-
-            // Verify shipment exists and belongs to the correct supply
-            const shipmentResult = await query(
-                `
-            	SELECT shipment_id, quantity 
-            	FROM MedicalSupplyShipment 
-            	WHERE shipment_id = $1 AND supply_id = $2
-        	`,
-                [data.shipment_id, data.supply_id]
-            );
-
-            if (shipmentResult.rows.length === 0) {
-                throw new Error("Invalid shipment for this medical supply");
-            }
-
-            // Check if sufficient quantity available in specified shipment
-            if (data.quantity > shipmentResult.rows[0].quantity) {
-                throw new Error("Insufficient quantity in selected shipment");
-            }
-
-            // Update shipment quantity
-            await query(
-                `
-            	UPDATE MedicalSupplyShipment
-            	SET quantity = quantity - $1
-            	WHERE shipment_id = $2;
-        	`,
-                [data.quantity, data.shipment_id]
-            );
-
-            // Create transaction for the supply usage
-            const transactionResult = await query(
-                `
-                INSERT INTO MedicalSupplyTransaction (
-                    shipment_id, transaction_type, quantity,
-                    price, created_by_user_id
-                )	
-                VALUES ($1, 'patient', $2, $3, $4)	
-                RETURNING transaction_id;
-            `,
-                [
-                    shipmentResult.rows[0].shipment_id,
-                    data.quantity,
-                    data.price,
-                    userId
-                ]
-            );
-
-            // Create supply usage record
-            const usageSql = `
-                INSERT INTO MedicalSupplyUsage (
-                    patient_id, supply_id, transaction_id, patient_history_id,
-                    remaining_quantity, last_administered
-                )
-                VALUES ($1, $2, $3, $4, $5, null)
-                RETURNING *;
-            `;
-
-            const usageResult = await query(usageSql, [
-                data.patient_id,
-                data.supply_id,
-                transactionResult.rows[0].transaction_id,
-                data.patient_history_id,
-                data.quantity
-            ]);
-
-            // Get full usage details
-            const usage = await this.getMedicalSupplyUsageById(
-                usageResult.rows[0].usage_id
-            );
-
-            await query("COMMIT");
-            return usage!;
-        } catch (error) {
-            await query("ROLLBACK");
-            throw error;
+        if (supplyResult.rows.length === 0) {
+            throw new Error("Medical supply not found");
         }
+
+        // Verify patient exists
+        const patientResult = await exec(
+            "SELECT patient_id FROM Patient WHERE patient_id = $1",
+            [data.patient_id]
+        );
+
+        if (patientResult.rows.length === 0) {
+            throw new Error("Patient not found");
+        }
+
+        // Verify shipment exists and belongs to the correct supply
+        const shipmentResult = await exec(
+            `
+            SELECT shipment_id, quantity
+            FROM MedicalSupplyShipment
+            WHERE shipment_id = $1 AND supply_id = $2
+        `,
+            [data.shipment_id, data.supply_id]
+        );
+
+        if (shipmentResult.rows.length === 0) {
+            throw new Error("Invalid shipment for this medical supply");
+        }
+
+        // Check if sufficient quantity available in specified shipment
+        if (data.quantity > shipmentResult.rows[0].quantity) {
+            throw new Error("Insufficient quantity in selected shipment");
+        }
+
+        // Update shipment quantity
+        await exec(
+            `
+            UPDATE MedicalSupplyShipment
+            SET quantity = quantity - $1
+            WHERE shipment_id = $2;
+        `,
+            [data.quantity, data.shipment_id]
+        );
+
+        // Create transaction for the supply usage
+        const transactionResult = await exec(
+            `
+            INSERT INTO MedicalSupplyTransaction (
+                shipment_id, transaction_type, quantity,
+                price, created_by_user_id
+            )
+            VALUES ($1, 'patient', $2, $3, $4)
+            RETURNING transaction_id;
+        `,
+            [
+                shipmentResult.rows[0].shipment_id,
+                data.quantity,
+                data.price,
+                userId
+            ]
+        );
+
+        // Create supply usage record
+        const usageSql = `
+            INSERT INTO MedicalSupplyUsage (
+                patient_id, supply_id, transaction_id, patient_history_id,
+                remaining_quantity, last_administered
+            )
+            VALUES ($1, $2, $3, $4, $5, null)
+            RETURNING *;
+        `;
+
+        const usageResult = await exec(usageSql, [
+            data.patient_id,
+            data.supply_id,
+            transactionResult.rows[0].transaction_id,
+            data.patient_history_id,
+            data.quantity
+        ]);
+
+        // Get full usage details
+        const usage = await this.getMedicalSupplyUsageById(
+            usageResult.rows[0].usage_id, exec
+        );
+
+        return usage!;
     }
 
     async updateMedicalSupplyUsage(
         data: UpdateMedicalSupplyUsageDTO
     ): Promise<MedicalSupplyUsageWithDetails> {
-        try {
-            await query("BEGIN");
+        return withTransaction(async (client) =>
+            this.updateMedicalSupplyUsageTx(data, executorFromClient(client))
+        );
+    }
 
-            // Check if usage exists
-            const existingUsage = await this.getMedicalSupplyUsageById(data.usage_id);
-            if (!existingUsage) {
-                throw new Error("Medical supply usage not found");
-            }
-
-            const updates: string[] = [];
-            const values: unknown[] = [];
-            let paramCount = 1;
-
-            if (data.remaining_quantity !== undefined) {
-                if (data.remaining_quantity < 0) {
-                    throw new Error("Remaining quantity cannot be negative");
-                }
-                updates.push(`remaining_quantity = $${paramCount}`);
-                values.push(data.remaining_quantity);
-                paramCount++;
-            }
-
-            if (data.last_administered !== undefined) {
-                updates.push(`last_administered = $${paramCount}`);
-                values.push(data.last_administered);
-                paramCount++;
-            }
-
-            if (updates.length === 0) {
-                return existingUsage;
-            }
-
-            values.push(data.usage_id);
-            const sql = `
-                UPDATE MedicalSupplyUsage
-                SET ${updates.join(", ")}
-                WHERE usage_id = $${paramCount}
-                RETURNING *;
-            `;
-
-            await query(sql, values);
-
-            // Get updated usage with full details
-            const updatedUsage = await this.getMedicalSupplyUsageById(data.usage_id);
-
-            await query("COMMIT");
-            return updatedUsage!;
-        } catch (error) {
-            await query("ROLLBACK");
-            throw error;
+    private async updateMedicalSupplyUsageTx(
+        data: UpdateMedicalSupplyUsageDTO,
+        exec: QueryExecutor
+    ): Promise<MedicalSupplyUsageWithDetails> {
+        // Check if usage exists
+        const existingUsage = await this.getMedicalSupplyUsageById(data.usage_id, exec);
+        if (!existingUsage) {
+            throw new Error("Medical supply usage not found");
         }
+
+        const updates: string[] = [];
+        const values: unknown[] = [];
+        let paramCount = 1;
+
+        if (data.remaining_quantity !== undefined) {
+            if (data.remaining_quantity < 0) {
+                throw new Error("Remaining quantity cannot be negative");
+            }
+            updates.push(`remaining_quantity = $${paramCount}`);
+            values.push(data.remaining_quantity);
+            paramCount++;
+        }
+
+        if (data.last_administered !== undefined) {
+            updates.push(`last_administered = $${paramCount}`);
+            values.push(data.last_administered);
+            paramCount++;
+        }
+
+        if (updates.length === 0) {
+            return existingUsage;
+        }
+
+        values.push(data.usage_id);
+        const sql = `
+            UPDATE MedicalSupplyUsage
+            SET ${updates.join(", ")}
+            WHERE usage_id = $${paramCount}
+            RETURNING *;
+        `;
+
+        await exec(sql, values);
+
+        // Get updated usage with full details
+        const updatedUsage = await this.getMedicalSupplyUsageById(data.usage_id, exec);
+
+        return updatedUsage!;
     }
 
     async getPendingAdministrations(): Promise<
