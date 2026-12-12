@@ -1,5 +1,13 @@
 import { DrugShipmentModel } from "../../models/DrugShipment.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
+
+async function idleInTransactionCount(): Promise<number> {
+	const result = await query(
+		`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'`
+	);
+	return result.rows[0].count;
+}
 
 describe("DrugShipmentModel", () => {
 	let drugShipmentModel: DrugShipmentModel;
@@ -146,6 +154,43 @@ describe("DrugShipmentModel", () => {
 			).toBeRejectedWithError("Warehouse not found");
 		});
 
+		it("should roll back the shipment insert when a price pricelist is invalid", async () => {
+			const drugId = insertedData.drugCards[0].drug_id;
+			const countRows = async () =>
+				(
+					await query(
+						"SELECT COUNT(*)::int AS count FROM DrugShipment WHERE drug_id = $1",
+						[drugId]
+					)
+				).rows[0].count;
+			const before = await countRows();
+
+			await expectAsync(
+				drugShipmentModel.createShipment(
+					{
+						drug_id: drugId,
+						warehouse_id: insertedData.warehouses[0].warehouse_id,
+						quantity: 5,
+						buy_price: 100.0,
+						prices: [
+							{
+								pricelist_id: 999999,
+								price: 100.0,
+								requires_prepayment: true,
+								prepayment_type: "fixed",
+								prepayment_amount: 10
+							}
+						],
+						expiry_date: "2024-12-31"
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError(/foreign key/);
+
+			expect(await countRows()).toBe(before);
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+
 		it("should handle optional received date", async () => {
 			const receivedDate = "2024-12-01";
 			const shipmentData = {
@@ -248,6 +293,31 @@ describe("DrugShipmentModel", () => {
 
 			expect(result).toEqual(originalShipment);
 		});
+
+		it("should roll back the field update when a price pricelist is invalid", async () => {
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const before = await drugShipmentModel.getShipmentById(shipmentId);
+
+			await expectAsync(
+				drugShipmentModel.updateShipment({
+					shipment_id: shipmentId,
+					quantity: 10,
+					prices: [
+						{
+							pricelist_id: 999999,
+							price: 100.0,
+							requires_prepayment: true,
+							prepayment_type: "fixed",
+							prepayment_amount: 10
+						}
+					]
+				})
+			).toBeRejectedWithError(/foreign key/);
+
+			const after = await drugShipmentModel.getShipmentById(shipmentId);
+			expect(Number(after!.quantity)).toBe(Number(before!.quantity));
+			expect(await idleInTransactionCount()).toBe(0);
+		});
 	});
 
 	describe("deleteShipment", () => {
@@ -291,6 +361,17 @@ describe("DrugShipmentModel", () => {
 			).toBeRejectedWithError(
 				"Cannot delete shipment with existing transactions"
 			);
+		});
+
+		it("should not leak a transaction when rejecting delete with transactions", async () => {
+			await expectAsync(
+				drugShipmentModel.deleteShipment(
+					insertedData.drugShipments[0].shipment_id
+				)
+			).toBeRejectedWithError(
+				"Cannot delete shipment with existing transactions"
+			);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 
 		it("should reject deleting non-existent shipment", async () => {

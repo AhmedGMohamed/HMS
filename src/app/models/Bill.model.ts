@@ -1,5 +1,5 @@
 // src/app/models/Bill.model.ts
-import { query } from "./database/connection.js";
+import { query, type QueryExecutor } from "./database/connection.js";
 import { Bill } from "../utils/types/billing.js";
 import { calculateBillFinancials } from "../utils/billFinancials.js";
 
@@ -109,8 +109,8 @@ class BillModel {
      * Reports aggregation can never disagree. See
      * `src/app/utils/billFinancials.ts` for the documented semantics.
      */
-    async recalculateTotal(billId: number): Promise<void> {
-        const billResult = await query(
+    async recalculateTotal(billId: number, exec: QueryExecutor = query): Promise<void> {
+        const billResult = await exec(
             `SELECT
                  b.medical_tests_amount,
                  b.discount,
@@ -157,7 +157,7 @@ class BillModel {
 
         // Pass the unrounded value: the `DECIMAL(15,2)` column rounds it on
         // write, exactly as the previous inline implementation did.
-        await query(
+        await exec(
             `UPDATE Bill SET total_amount = $1, updated_at = CURRENT_TIMESTAMP WHERE bill_id = $2`,
             [financials.finalTotal, billId]
         );

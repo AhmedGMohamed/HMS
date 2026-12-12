@@ -1,4 +1,9 @@
-import { query } from "./database/connection.js";
+import {
+	query,
+	withTransaction,
+	executorFromClient,
+	type QueryExecutor
+} from "./database/connection.js";
 import {
 	PriceList,
 	PriceListWithStats,
@@ -62,9 +67,12 @@ export class PriceListModel {
 		};
 	}
 
-	async getPriceListById(priceListId: number): Promise<PriceList> {
+	async getPriceListById(
+		priceListId: number,
+		exec: QueryExecutor = query
+	): Promise<PriceList> {
 		const sql = "SELECT * FROM PriceList WHERE pricelist_id = $1;";
-		const result = await query(sql, [priceListId]);
+		const result = await exec(sql, [priceListId]);
 
 		if (result.rows.length === 0) {
 			throw new Error("Price list not found");
@@ -74,145 +82,151 @@ export class PriceListModel {
 	}
 
 	async createPriceList(data: CreatePriceListDTO): Promise<PriceList> {
-		await query("BEGIN");
-		try {
-			// If this is set as default, unset any existing default
-			if (data.is_default) {
-				await query(
-					"UPDATE PriceList SET is_default = false WHERE is_default = true;"
-				);
-			}
+		return withTransaction(async (client) =>
+			this.createPriceListTx(data, executorFromClient(client))
+		);
+	}
 
-			const result = await query(
-				"INSERT INTO PriceList (name, is_default) VALUES ($1, $2) RETURNING *;",
-				[data.name, data.is_default]
+	private async createPriceListTx(
+		data: CreatePriceListDTO,
+		exec: QueryExecutor
+	): Promise<PriceList> {
+		// If this is set as default, unset any existing default
+		if (data.is_default) {
+			await exec(
+				"UPDATE PriceList SET is_default = false WHERE is_default = true;"
 			);
-
-			await query("COMMIT");
-			return result.rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
+
+		const result = await exec(
+			"INSERT INTO PriceList (name, is_default) VALUES ($1, $2) RETURNING *;",
+			[data.name, data.is_default]
+		);
+
+		return result.rows[0];
 	}
 
 	async updatePriceList(
 		priceListId: number,
 		data: UpdatePriceListDTO
 	): Promise<PriceList> {
-		await query("BEGIN");
-		try {
-			// Check if price list exists
-			const existingPriceList = await this.getPriceListById(priceListId);
+		return withTransaction(async (client) =>
+			this.updatePriceListTx(priceListId, data, executorFromClient(client))
+		);
+	}
 
-			// Block unsetting the default flag on the current default list
-			if (data.is_default === false && existingPriceList.is_default) {
-				throw new Error(
-					"Cannot unset the default price list. Set another list as default first."
-				);
-			}
+	private async updatePriceListTx(
+		priceListId: number,
+		data: UpdatePriceListDTO,
+		exec: QueryExecutor
+	): Promise<PriceList> {
+		// Check if price list exists
+		const existingPriceList = await this.getPriceListById(priceListId, exec);
 
-			if (data.is_default) {
-				await query(
-					"UPDATE PriceList SET is_default = false WHERE is_default = true;"
-				);
-			}
+		// Block unsetting the default flag on the current default list
+		if (data.is_default === false && existingPriceList.is_default) {
+			throw new Error(
+				"Cannot unset the default price list. Set another list as default first."
+			);
+		}
 
-			const updateFields: string[] = [];
-			const values: unknown[] = [];
-			let paramCount = 1;
+		if (data.is_default) {
+			await exec(
+				"UPDATE PriceList SET is_default = false WHERE is_default = true;"
+			);
+		}
 
-			if (data.name !== undefined) {
-				updateFields.push(`name = $${paramCount}`);
-				values.push(data.name);
-				paramCount++;
-			}
+		const updateFields: string[] = [];
+		const values: unknown[] = [];
+		let paramCount = 1;
 
-			if (data.is_default !== undefined) {
-				updateFields.push(`is_default = $${paramCount}`);
-				values.push(data.is_default);
-				paramCount++;
-			}
+		if (data.name !== undefined) {
+			updateFields.push(`name = $${paramCount}`);
+			values.push(data.name);
+			paramCount++;
+		}
 
-			if (updateFields.length === 0) {
-				await query("COMMIT");
-				return existingPriceList;
-			}
+		if (data.is_default !== undefined) {
+			updateFields.push(`is_default = $${paramCount}`);
+			values.push(data.is_default);
+			paramCount++;
+		}
 
-			values.push(priceListId);
-			const sql = `
+		if (updateFields.length === 0) {
+			return existingPriceList;
+		}
+
+		values.push(priceListId);
+		const sql = `
                 UPDATE PriceList 
                 SET ${updateFields.join(", ")} 
                 WHERE pricelist_id = $${paramCount}
                 RETURNING *;
             `;
 
-			const result = await query(sql, values);
-			await query("COMMIT");
-			return result.rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		const result = await exec(sql, values);
+		return result.rows[0];
 	}
 
 	async deletePriceList(priceListId: number): Promise<void> {
-		await query("BEGIN");
-		try {
-			// Check if it's the default price list
-			const priceList = await this.getPriceListById(priceListId);
+		return withTransaction(async (client) =>
+			this.deletePriceListTx(priceListId, executorFromClient(client))
+		);
+	}
 
-			if (priceList.is_default) {
-				throw new Error("Cannot delete the default price list");
-			}
+	private async deletePriceListTx(
+		priceListId: number,
+		exec: QueryExecutor
+	): Promise<void> {
+		// Check if it's the default price list
+		const priceList = await this.getPriceListById(priceListId, exec);
 
-			// Pre-check references so we can return a friendly 409 instead of a raw FK error
-			const refCounts = await query(
-				`SELECT
-					(SELECT COUNT(*) FROM Patient WHERE pricelist_id = $1) AS patients,
-					(SELECT COUNT(*) FROM PatientHistory WHERE pricelist_id = $1) AS admissions,
-					(SELECT COUNT(*) FROM InsuranceCompany WHERE pricelist_id = $1) AS insurance_companies;`,
-				[priceListId]
-			);
-			const { patients, admissions, insurance_companies } =
-				refCounts.rows[0];
-			if (
-				Number(patients) +
-					Number(admissions) +
-					Number(insurance_companies) >
-				0
-			) {
-				throw new Error(
-					`Cannot delete this price list: ${patients} patient(s), ${admissions} admission(s), ${insurance_companies} insurance company(ies) reference it.`
-				);
-			}
-
-			// Delete all service prices for this price list
-			await query("DELETE FROM ServicePrice WHERE pricelist_id = $1;", [
-				priceListId
-			]);
-
-			// Delete all shipment prices for this price list
-			await query("DELETE FROM ShipmentPrice WHERE pricelist_id = $1;", [
-				priceListId
-			]);
-
-			// Delete all medical supply shipment prices for this price list
-			await query(
-				"DELETE FROM MedicalSupplyShipmentPrice WHERE pricelist_id = $1;",
-				[priceListId]
-			);
-
-			// Delete the price list
-			await query("DELETE FROM PriceList WHERE pricelist_id = $1;", [
-				priceListId
-			]);
-
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+		if (priceList.is_default) {
+			throw new Error("Cannot delete the default price list");
 		}
+
+		// Pre-check references so we can return a friendly 409 instead of a raw FK error
+		const refCounts = await exec(
+			`SELECT
+				(SELECT COUNT(*) FROM Patient WHERE pricelist_id = $1) AS patients,
+				(SELECT COUNT(*) FROM PatientHistory WHERE pricelist_id = $1) AS admissions,
+				(SELECT COUNT(*) FROM InsuranceCompany WHERE pricelist_id = $1) AS insurance_companies;`,
+			[priceListId]
+		);
+		const { patients, admissions, insurance_companies } =
+			refCounts.rows[0];
+		if (
+			Number(patients) +
+				Number(admissions) +
+				Number(insurance_companies) >
+			0
+		) {
+			throw new Error(
+				`Cannot delete this price list: ${patients} patient(s), ${admissions} admission(s), ${insurance_companies} insurance company(ies) reference it.`
+			);
+		}
+
+		// Delete all service prices for this price list
+		await exec("DELETE FROM ServicePrice WHERE pricelist_id = $1;", [
+			priceListId
+		]);
+
+		// Delete all shipment prices for this price list
+		await exec("DELETE FROM ShipmentPrice WHERE pricelist_id = $1;", [
+			priceListId
+		]);
+
+		// Delete all medical supply shipment prices for this price list
+		await exec(
+			"DELETE FROM MedicalSupplyShipmentPrice WHERE pricelist_id = $1;",
+			[priceListId]
+		);
+
+		// Delete the price list
+		await exec("DELETE FROM PriceList WHERE pricelist_id = $1;", [
+			priceListId
+		]);
+
 	}
 
 	async getDefaultPriceList(): Promise<PriceList> {
@@ -251,88 +265,98 @@ export class PriceListModel {
 		priceListId: number,
 		data: BulkPricesDTO
 	): Promise<BulkPricesResult> {
-		await this.getPriceListById(priceListId);
+		const removedPrices = await withTransaction(
+			async (client) =>
+				this.setPricesForListTx(
+					priceListId,
+					data,
+					executorFromClient(client)
+				)
+		);
+		const stats = await this.getPriceListStats(priceListId);
+		return { ...stats, removed_prices: removedPrices };
+	}
 
-		await query("BEGIN");
-		try {
-			let removedPrices = 0;
+	private async setPricesForListTx(
+		priceListId: number,
+		data: BulkPricesDTO,
+		exec: QueryExecutor
+	): Promise<number> {
+		await this.getPriceListById(priceListId, exec);
+		let removedPrices = 0;
 
-			for (const entry of data.services ?? []) {
-				if (!Number.isInteger(entry.service_id)) {
-					throw new Error(
-						"Invalid price data: service_id is required for each service entry"
-					);
-				}
-				if (!("price" in entry)) {
-					throw new Error(
-						"Invalid price data: price is required for each service entry"
-					);
-				}
-				if (entry.price === null) {
-					const result = await query(
-						"DELETE FROM ServicePrice WHERE service_id = $1 AND pricelist_id = $2;",
-						[entry.service_id, priceListId]
-					);
-					removedPrices += result.rowCount ?? 0;
-					continue;
-				}
-				this.validateUpsertPrice(entry.price, "service", entry.service_id);
-				const requiresPrepayment = entry.requires_prepayment === true;
-				let prepaymentType = entry.prepayment_type ?? null;
-				let prepaymentAmount = entry.prepayment_amount ?? null;
-				if (requiresPrepayment) {
-					this.validatePrepayment(prepaymentType, prepaymentAmount);
-				} else {
-					prepaymentType = null;
-					prepaymentAmount = null;
-				}
-				await query(
-					`INSERT INTO ServicePrice (
-						service_id, pricelist_id, price,
-						requires_prepayment, prepayment_type, prepayment_amount
-					) VALUES ($1, $2, $3, $4, $5, $6)
-					ON CONFLICT (service_id, pricelist_id)
-					DO UPDATE SET
-						price = EXCLUDED.price,
-						requires_prepayment = EXCLUDED.requires_prepayment,
-						prepayment_type = EXCLUDED.prepayment_type,
-						prepayment_amount = EXCLUDED.prepayment_amount;`,
-					[
-						entry.service_id,
-						priceListId,
-						entry.price,
-						requiresPrepayment,
-						prepaymentType,
-						prepaymentAmount
-					]
+		for (const entry of data.services ?? []) {
+			if (!Number.isInteger(entry.service_id)) {
+				throw new Error(
+					"Invalid price data: service_id is required for each service entry"
 				);
 			}
-
-			for (const entry of data.drug_shipments ?? []) {
-				removedPrices += await this.upsertOrRemoveShipmentPrice(
-					"ShipmentPrice",
-					entry.shipment_id,
-					entry,
-					priceListId
+			if (!("price" in entry)) {
+				throw new Error(
+					"Invalid price data: price is required for each service entry"
 				);
 			}
-
-			for (const entry of data.supply_shipments ?? []) {
-				removedPrices += await this.upsertOrRemoveShipmentPrice(
-					"MedicalSupplyShipmentPrice",
-					entry.shipment_id,
-					entry,
-					priceListId
+			if (entry.price === null) {
+				const result = await exec(
+					"DELETE FROM ServicePrice WHERE service_id = $1 AND pricelist_id = $2;",
+					[entry.service_id, priceListId]
 				);
+				removedPrices += result.rowCount ?? 0;
+				continue;
 			}
-
-			await query("COMMIT");
-			const stats = await this.getPriceListStats(priceListId);
-			return { ...stats, removed_prices: removedPrices };
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+			this.validateUpsertPrice(entry.price, "service", entry.service_id);
+			const requiresPrepayment = entry.requires_prepayment === true;
+			let prepaymentType = entry.prepayment_type ?? null;
+			let prepaymentAmount = entry.prepayment_amount ?? null;
+			if (requiresPrepayment) {
+				this.validatePrepayment(prepaymentType, prepaymentAmount);
+			} else {
+				prepaymentType = null;
+				prepaymentAmount = null;
+			}
+			await exec(
+				`INSERT INTO ServicePrice (
+					service_id, pricelist_id, price,
+					requires_prepayment, prepayment_type, prepayment_amount
+				) VALUES ($1, $2, $3, $4, $5, $6)
+				ON CONFLICT (service_id, pricelist_id)
+				DO UPDATE SET
+					price = EXCLUDED.price,
+					requires_prepayment = EXCLUDED.requires_prepayment,
+					prepayment_type = EXCLUDED.prepayment_type,
+					prepayment_amount = EXCLUDED.prepayment_amount;`,
+				[
+					entry.service_id,
+					priceListId,
+					entry.price,
+					requiresPrepayment,
+					prepaymentType,
+					prepaymentAmount
+				]
+			);
 		}
+
+		for (const entry of data.drug_shipments ?? []) {
+			removedPrices += await this.upsertOrRemoveShipmentPrice(
+				"ShipmentPrice",
+				entry.shipment_id,
+				entry,
+				priceListId,
+			exec
+			);
+		}
+
+		for (const entry of data.supply_shipments ?? []) {
+			removedPrices += await this.upsertOrRemoveShipmentPrice(
+				"MedicalSupplyShipmentPrice",
+				entry.shipment_id,
+				entry,
+				priceListId,
+			exec
+			);
+		}
+
+		return removedPrices;
 	}
 
 	// Shared upsert/remove logic for ShipmentPrice and MedicalSupplyShipmentPrice.
@@ -345,7 +369,8 @@ export class PriceListModel {
 			prepayment_type?: "fixed" | "percentage" | null;
 			prepayment_amount?: number | null;
 		},
-		priceListId: number
+		priceListId: number,
+		exec: QueryExecutor
 	): Promise<number> {
 		if (!Number.isInteger(shipmentId)) {
 			throw new Error(
@@ -358,7 +383,7 @@ export class PriceListModel {
 			);
 		}
 		if (entry.price === null) {
-			const result = await query(
+			const result = await exec(
 				`DELETE FROM ${priceTable} WHERE shipment_id = $1 AND pricelist_id = $2;`,
 				[shipmentId, priceListId]
 			);
@@ -374,7 +399,7 @@ export class PriceListModel {
 			prepaymentType = null;
 			prepaymentAmount = null;
 		}
-		await query(
+		await exec(
 			`INSERT INTO ${priceTable} (
 				shipment_id, pricelist_id, price,
 				requires_prepayment, prepayment_type, prepayment_amount

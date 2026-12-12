@@ -1,5 +1,9 @@
 import EmployeePaymentModel from "../../models/EmployeePayment.model.js";
-import { query } from "../../models/database/connection.js";
+import {
+	query,
+	withTransaction,
+	executorFromClient
+} from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 /**
@@ -362,6 +366,141 @@ describe("EmployeePaymentModel", () => {
 			}
 			expect(error).toBeInstanceOf(Error);
 			expect((error as Error).message).toBe("No fields to update");
+		});
+	});
+
+	describe("createPaymentWithPatients", () => {
+		const referralPayment = (employeeId: number) => ({
+			employee_id: employeeId,
+			payment_amount: 0,
+			payment_type: "referral",
+			extra_payment_type: "per_patient",
+			extra_amount: 50,
+			paid_by_user_id: null
+		});
+
+		it("should create the payment and its association in its own transaction", async () => {
+			const emp0 = insertedData.employees[0].employee_id;
+			const history = insertedData.patientHistories[0];
+
+			const payment = await EmployeePaymentModel.createPaymentWithPatients(
+				referralPayment(emp0),
+				[
+					{
+						patient_id: history.patient_id,
+						patient_history_id: history.patient_history_id,
+						work_date: "2026-01-01",
+						hours_worked: 0,
+						payment_amount: 50,
+						payment_type: "referral"
+					}
+				]
+			);
+
+			expect(payment.payment_id).toBeDefined();
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM EmployeePaymentPatient WHERE payment_id = $1",
+				[payment.payment_id]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should participate in a caller transaction passed via executor", async () => {
+			const emp0 = insertedData.employees[0].employee_id;
+			const history = insertedData.patientHistories[0];
+			const before = await query(
+				"SELECT COUNT(*)::int AS c FROM EmployeePayment WHERE payment_type = 'referral'"
+			);
+
+			await expectAsync(
+				withTransaction(async (client) => {
+					await EmployeePaymentModel.createPaymentWithPatients(
+						referralPayment(emp0),
+						[
+							{
+								patient_id: history.patient_id,
+								patient_history_id: history.patient_history_id,
+								work_date: "2026-01-01",
+								hours_worked: 0,
+								payment_amount: 50,
+								payment_type: "referral"
+							}
+						],
+						executorFromClient(client)
+					);
+					throw new Error("force rollback");
+				})
+			).toBeRejectedWithError("force rollback");
+
+			const after = await query(
+				"SELECT COUNT(*)::int AS c FROM EmployeePayment WHERE payment_type = 'referral'"
+			);
+			expect(after.rows[0].c).toBe(before.rows[0].c);
+		});
+	});
+
+	describe("removeServicePayments", () => {
+		const arrangeServicePayment = async () => {
+			const aps = insertedData.activePatientServices[0];
+			const history = insertedData.patientHistories[0];
+			const payment =
+				await EmployeePaymentModel.createPaymentWithPatients(
+					{
+						employee_id: insertedData.employees[0].employee_id,
+						payment_amount: 0,
+						payment_type: "service",
+						extra_payment_type: "per_patient",
+						extra_amount: 100,
+						paid_by_user_id: null
+					},
+					[
+						{
+							patient_id: history.patient_id,
+							patient_history_id: history.patient_history_id,
+							work_date: "2026-01-01",
+							hours_worked: 0,
+							payment_amount: 100,
+							payment_type: "service",
+							active_service_id: aps.active_service_id
+						}
+					]
+				);
+			return {
+				apsId: aps.active_service_id,
+				paymentId: payment.payment_id
+			};
+		};
+
+		it("should void unpaid payments for the service in its own transaction", async () => {
+			const { apsId, paymentId } = await arrangeServicePayment();
+
+			await EmployeePaymentModel.removeServicePayments(apsId);
+
+			const { rows } = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[paymentId]
+			);
+			expect(rows[0].is_void).toBe(true);
+		});
+
+		it("should roll back the void when threaded into a caller transaction that throws", async () => {
+			const { apsId, paymentId } = await arrangeServicePayment();
+
+			await expectAsync(
+				withTransaction(async (client) => {
+					await EmployeePaymentModel.removeServicePayments(
+						apsId,
+						executorFromClient(client)
+					);
+					throw new Error("force rollback");
+				})
+			).toBeRejectedWithError("force rollback");
+
+			const { rows } = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[paymentId]
+			);
+			expect(rows[0].is_void).toBe(false);
 		});
 	});
 });

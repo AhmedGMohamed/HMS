@@ -4,6 +4,7 @@ import {
 	UpdatePatientDTO
 } from "../../utils/types/patients.js";
 import { TestData, dbHelper } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
 
 describe("PatientModel", () => {
 	let patientModel: PatientModel;
@@ -109,6 +110,52 @@ describe("PatientModel", () => {
 			expect(patient.insurance_card_id).toBe("INS123");
 			expect(patient.guardian_info).toEqual(patientData.guardian_info!);
 		});
+
+		it("should create and admit in one transaction when admit_patient is set", async () => {
+			const patientData: CreatePatientDTO = {
+				name: "Create Admit Patient",
+				national_id: "55500000000001",
+				gender: "female" as const,
+				payment_type: "cash" as const,
+				quick_check: false,
+				created_by_user_id: insertedData.users[0].user_id,
+				admit_patient: true,
+				diagnosis: "Admitted via create",
+				attending_doctors: [insertedData.doctors[0].doctor_id],
+				attending_nurses: [insertedData.employees[2].employee_id]
+			};
+
+			const result = await patientModel.createPatient(patientData);
+
+			expect("patient" in result).toBe(true);
+			if (!("patient" in result)) return;
+			expect(result.admission.diagnosis).toBe("Admitted via create");
+			expect(result.bill.bill_id).toBeGreaterThan(0);
+			const admission = await patientModel.getCurrentAdmission(result.patient.patient_id);
+			expect(admission?.diagnosis).toBe("Admitted via create");
+		});
+
+		it("should roll back the patient insert when the admission fails", async () => {
+			const patientData: CreatePatientDTO = {
+				name: "Create Admit Rollback",
+				national_id: "55500000000002",
+				gender: "male" as const,
+				payment_type: "cash" as const,
+				quick_check: false,
+				created_by_user_id: insertedData.users[0].user_id,
+				admit_patient: true,
+				diagnosis: "Admitted via create",
+				attending_doctors: [999999],
+				attending_nurses: [insertedData.employees[2].employee_id]
+			};
+
+			await expectAsync(patientModel.createPatient(patientData)).toBeRejectedWithError("Doctor not found");
+			const countResult = await query(
+				"SELECT COUNT(*)::int AS count FROM Patient WHERE national_id = $1",
+				["55500000000002"]
+			);
+			expect(countResult.rows[0].count).toBe(0);
+		});
 	});
 
 	describe("updatePatient", () => {
@@ -155,6 +202,658 @@ describe("PatientModel", () => {
 				guardian_info: null
 			} as unknown as UpdatePatientDTO);
 			expect(cleared!.guardian_info).toBeNull();
+		});
+
+		it("should apply a diagnosis-only update to the open admission in the same transaction", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.updatePatient({
+				patient_id: seeded.patient_id,
+				diagnosis: "Updated diagnosis"
+			});
+
+			expect(result).not.toBeNull();
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			expect(admission!.diagnosis).toBe("Updated diagnosis");
+		});
+
+		it("should reject and persist nothing when diagnosis targets a patient who is not admitted", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.updatePatient({
+					patient_id: seeded.patient_id,
+					phone: "5557778888",
+					diagnosis: "Should not persist"
+				})
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.phone).toBe(seeded.phone);
+		});
+
+		it("should roll back the patient update when attending-doctor assignment fails", async () => {
+			const seeded = insertedData.patients[0];
+
+			await expectAsync(
+				patientModel.updatePatient({
+					patient_id: seeded.patient_id,
+					phone: "5559990000",
+					attending_doctors: { add: [999999] }
+				})
+			).toBeRejectedWithError("Doctor with ID 999999 not found");
+
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.phone).toBe(seeded.phone);
+		});
+
+		it("should not leak an open transaction on a no-field update", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.updatePatient({
+				patient_id: seeded.patient_id
+			});
+
+			expect(result!.patient_id).toBe(seeded.patient_id);
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("admitPatient", () => {
+		it("should admit a discharged patient with admission, bill and staff assignments", async () => {
+			const seeded = insertedData.patients[1];
+			// quick_check omitted on purpose: the auto-admission-services
+			// path re-reads the current admission, which only works if it
+			// runs on the transaction executor (uncommitted row).
+			const result = await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Admitted for observation",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			expect(result.admission.diagnosis).toBe("Admitted for observation");
+			expect(result.bill.bill_id).toBeDefined();
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			expect(admission!.patient_history_id).toBe(
+				result.admission.patient_history_id
+			);
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.is_active).toBe(true);
+		});
+
+		it("should reject an unknown doctor and admit nothing", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.admitPatient(
+					{
+						patient_id: seeded.patient_id,
+						diagnosis: "Should not persist",
+						attending_doctors: [999999],
+						attending_nurses: []
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Doctor not found");
+
+			expect(
+				await patientModel.getCurrentAdmission(seeded.patient_id)
+			).toBeNull();
+		});
+
+		it("should reject a second admission without leaking an open transaction", async () => {
+			const seeded = insertedData.patients[0];
+
+			await expectAsync(
+				patientModel.admitPatient(
+					{
+						patient_id: seeded.patient_id,
+						diagnosis: "Duplicate admission",
+						attending_doctors: [insertedData.doctors[0].doctor_id],
+						attending_nurses: []
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Patient is already admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("dischargePatient", () => {
+		it("should discharge the admitted patient and return the final bill", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.dischargePatient({
+				patient_id: seeded.patient_id,
+				leave_reason: "improvement"
+			});
+
+			expect(result.patient.is_active).toBe(false);
+			expect(result.finalBill.bill_id).toBeGreaterThan(0);
+			expect(await patientModel.getCurrentAdmission(seeded.patient_id)).toBeNull();
+
+			const { rows } = await query(
+				"SELECT discharge_time, leave_reason FROM PatientHistory WHERE patient_id = $1 ORDER BY patient_history_id DESC LIMIT 1",
+				[seeded.patient_id]
+			);
+			expect(rows[0].leave_reason).toBe("improvement");
+			expect(rows[0].discharge_time).not.toBeNull();
+		});
+
+		it("should reject when the patient is not currently admitted", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.dischargePatient({
+					patient_id: seeded.patient_id,
+					leave_reason: "improvement"
+				})
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+
+		it("should reject when the patient does not exist", async () => {
+			await expectAsync(
+				patientModel.dischargePatient({
+					patient_id: 999999,
+					leave_reason: "improvement"
+				})
+			).toBeRejectedWithError("Patient not found");
+		});
+	});
+
+	describe("addServiceToPatient", () => {
+		it("should add a once service with its bill detail at the admission pricelist price", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// services[1] is a "once" service priced at 100 on every pricelist
+			const service = insertedData.services[1];
+
+			const result = await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				service.service_id,
+				insertedData.users[0].user_id
+			);
+
+			expect(result.service.service_id).toBe(service.service_id);
+			expect(Number(result.billDetail.unit_price)).toBe(100);
+
+			const aps = await query(
+				"SELECT active_service_id, is_active FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, service.service_id]
+			);
+			expect(aps.rows[0].is_active).toBe(false);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE active_service_id = $1",
+				[aps.rows[0].active_service_id]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject an unknown service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const before = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE patient_id = $1",
+				[seeded.patient_id]
+			);
+
+			await expectAsync(
+				patientModel.addServiceToPatient(
+					seeded.patient_id,
+					999999,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Service not found");
+
+			const after = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE patient_id = $1",
+				[seeded.patient_id]
+			);
+			expect(after.rows[0].c).toBe(before.rows[0].c);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("stopServiceForPatient", () => {
+		it("should deactivate an active service and stamp its end date", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service stop admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// services[0] is a daily service, so the row starts active
+			await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				insertedData.services[0].service_id,
+				insertedData.users[0].user_id
+			);
+
+			const apsRows = await query(
+				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, insertedData.services[0].service_id]
+			);
+			const apsId = apsRows.rows[0].active_service_id;
+
+			await patientModel.stopServiceForPatient(seeded.patient_id, apsId);
+
+			const { rows } = await query(
+				"SELECT is_active, end_date FROM ActivePatientService WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(rows[0].is_active).toBe(false);
+			expect(rows[0].end_date).not.toBeNull();
+		});
+
+		it("should reject an unknown active service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.stopServiceForPatient(seeded.patient_id, 999999)
+			).toBeRejectedWithError("Active service not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeServiceFromPatient", () => {
+		it("should delete the service and its bill detail and void its payments", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				insertedData.services[1].service_id,
+				insertedData.users[0].user_id
+			);
+			const apsRows = await query(
+				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, insertedData.services[1].service_id]
+			);
+			const apsId = apsRows.rows[0].active_service_id;
+
+			const pay = await query(
+				`INSERT INTO EmployeePayment (
+					employee_id, payment_amount, payment_type, extra_amount,
+					is_paid, is_void, paid_by_user_id
+				 ) VALUES ($1, 100, 'service', 100, false, false, $2)
+				 RETURNING payment_id`,
+				[
+					insertedData.doctors[0].doctor_id,
+					insertedData.users[0].user_id
+				]
+			);
+			await query(
+				`INSERT INTO EmployeePaymentPatient (
+					payment_id, patient_id, patient_history_id, work_date,
+					hours_worked, payment_amount, payment_type, active_service_id
+				 ) VALUES ($1, $2, $3, '2026-01-01', 0, 100, 'service', $4)`,
+				[
+					pay.rows[0].payment_id,
+					seeded.patient_id,
+					admission!.patient_history_id,
+					apsId
+				]
+			);
+
+			await patientModel.removeServiceFromPatient(seeded.patient_id, apsId);
+
+			const detail = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(detail.rows[0].c).toBe(0);
+			const aps = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(aps.rows[0].c).toBe(0);
+			const payment = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[pay.rows[0].payment_id]
+			);
+			expect(payment.rows[0].is_void).toBe(true);
+		});
+
+		it("should reject an unknown patient service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			await expectAsync(
+				patientModel.removeServiceFromPatient(seeded.patient_id, 999999)
+			).toBeRejectedWithError("Patient service not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("addDrugToPatientBill", () => {
+		it("should add a bill detail for an admitted patient", async () => {
+			const seeded = insertedData.patients[1];
+			const admitted = await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug bill admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+
+			await patientModel.addDrugToPatientBill(seeded.patient_id, shipmentId, 2, 50);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_id = $1 AND drug_shipment_id = $2 AND quantity = 2",
+				[admitted.admission.bill_id, shipmentId]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject for a patient that is not admitted without leaking a transaction", async () => {
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+
+			await expectAsync(
+				patientModel.addDrugToPatientBill(999999, shipmentId, 1, 10)
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeDrugFromPatient", () => {
+		it("should remove the usage and transaction and restore shipment quantity", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// drugUsages[2] belongs to patients[1]
+			const usage = insertedData.drugUsages[2];
+			const before = await query(
+				"SELECT ds.quantity AS shipment_qty, dt.quantity AS transaction_qty, dt.shipment_id FROM DrugUsage du JOIN DrugTransaction dt ON du.transaction_id = dt.transaction_id JOIN DrugShipment ds ON dt.shipment_id = ds.shipment_id WHERE du.usage_id = $1",
+				[usage.usage_id]
+			);
+			expect(before.rows.length).toBe(1);
+
+			await patientModel.removeDrugFromPatient(seeded.patient_id, usage.usage_id);
+
+			const usageCount = await query(
+				"SELECT COUNT(*)::int AS c FROM DrugUsage WHERE usage_id = $1",
+				[usage.usage_id]
+			);
+			expect(usageCount.rows[0].c).toBe(0);
+
+			const txCount = await query(
+				"SELECT COUNT(*)::int AS c FROM DrugTransaction WHERE transaction_id = $1",
+				[usage.transaction_id]
+			);
+			expect(txCount.rows[0].c).toBe(0);
+
+			const after = await query("SELECT quantity FROM DrugShipment WHERE shipment_id = $1", [
+				before.rows[0].shipment_id
+			]);
+			expect(Number(after.rows[0].quantity)).toBe(
+				Number(before.rows[0].shipment_qty) + Number(before.rows[0].transaction_qty)
+			);
+		});
+
+		it("should reject an unknown usage without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			await expectAsync(
+				patientModel.removeDrugFromPatient(seeded.patient_id, 999999123)
+			).toBeRejectedWithError("Drug usage not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("addMedicalSupplyToPatient", () => {
+		it("should decrement shipment, create usage/transaction/bill detail", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			const result = await patientModel.addMedicalSupplyToPatient(
+				seeded.patient_id,
+				shipment.supply_id,
+				shipment.shipment_id,
+				2,
+				30,
+				insertedData.users[0].user_id
+			);
+
+			expect(result.usage_id).toBeGreaterThan(0);
+			expect(result.bill_detail_id).toBeGreaterThan(0);
+			expect(result.transaction_id).toBeGreaterThan(0);
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity) - 2);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_detail_id = $1",
+				[result.bill_detail_id]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject an unknown supply without changing shipment quantity", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			await expectAsync(
+				patientModel.addMedicalSupplyToPatient(
+					seeded.patient_id,
+					999999,
+					shipment.shipment_id,
+					1,
+					10,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Medical supply not found");
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity));
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeMedicalSupplyFromPatient", () => {
+		it("should reverse an added supply: usage, transaction and bill detail removed, quantity restored", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			const added = await patientModel.addMedicalSupplyToPatient(
+				seeded.patient_id,
+				shipment.supply_id,
+				shipment.shipment_id,
+				2,
+				30,
+				insertedData.users[0].user_id
+			);
+
+			await patientModel.removeMedicalSupplyFromPatient(
+				seeded.patient_id,
+				added.usage_id,
+				insertedData.users[0].user_id
+			);
+
+			const usageCount = await query(
+				"SELECT COUNT(*)::int AS c FROM MedicalSupplyUsage WHERE usage_id = $1",
+				[added.usage_id]
+			);
+			expect(usageCount.rows[0].c).toBe(0);
+
+			const txCount = await query(
+				"SELECT COUNT(*)::int AS c FROM MedicalSupplyTransaction WHERE transaction_id = $1",
+				[added.transaction_id]
+			);
+			expect(txCount.rows[0].c).toBe(0);
+
+			const detailCount = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_detail_id = $1",
+				[added.bill_detail_id]
+			);
+			expect(detailCount.rows[0].c).toBe(0);
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity));
+		});
+
+		it("should reject an unknown usage without leaking a transaction", async () => {
+			await expectAsync(
+				patientModel.removeMedicalSupplyFromPatient(
+					insertedData.patients[1].patient_id,
+					999999123,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Medical supply usage not found for this patient");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
 		});
 	});
 

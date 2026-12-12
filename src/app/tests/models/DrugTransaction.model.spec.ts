@@ -2,6 +2,14 @@
 import DrugShipmentModel from "../../models/DrugShipment.model.js";
 import { DrugTransactionModel } from "../../models/DrugTransaction.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
+
+async function idleInTransactionCount(): Promise<number> {
+	const result = await query(
+		`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'`
+	);
+	return result.rows[0].count;
+}
 
 describe("DrugTransactionModel", () => {
 	let drugTransactionModel: DrugTransactionModel;
@@ -144,6 +152,62 @@ describe("DrugTransactionModel", () => {
 					insertedData.users[0].user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in shipment");
+		});
+
+		it("should leave shipment quantity unchanged on insufficient quantity", async () => {
+			const shipment = insertedData.drugShipments[0];
+			const tooLargeQuantity = shipment.quantity + 1;
+			const before = await DrugShipmentModel.getShipmentById(
+				shipment.shipment_id
+			);
+
+			await expectAsync(
+				drugTransactionModel.createTransaction(
+					{
+						shipment_id: shipment.shipment_id,
+						transaction_type: "outside" as const,
+						quantity: tooLargeQuantity,
+						price: 150.0
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Insufficient quantity in shipment");
+
+			const after = await DrugShipmentModel.getShipmentById(
+				shipment.shipment_id
+			);
+			expect(Number(after!.quantity)).toBe(Number(before!.quantity));
+			expect(await idleInTransactionCount()).toBe(0);
+		});
+
+		it("should reject outside transaction with patient_id without leaking", async () => {
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const countRows = async () =>
+				(
+					await query(
+						"SELECT COUNT(*)::int AS count FROM DrugTransaction WHERE shipment_id = $1",
+						[shipmentId]
+					)
+				).rows[0].count;
+			const before = await countRows();
+
+			await expectAsync(
+				drugTransactionModel.createTransaction(
+					{
+						shipment_id: shipmentId,
+						transaction_type: "outside" as const,
+						quantity: 1,
+						price: 150.0,
+						patient_id: insertedData.patients[0].patient_id
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError(
+				"patient_id must not be set for outside transactions"
+			);
+
+			expect(await countRows()).toBe(before);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 
 		it("should reject transaction for non-existent shipment", async () => {

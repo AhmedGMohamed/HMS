@@ -6,7 +6,7 @@ import {
 	Employee,
 	PaymentPatientAssociation
 } from "../utils/types/employees.js";
-import { query } from "../models/database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "../models/database/connection.js";
 import DoctorModel from "../models/Doctor.model.js";
 
 // Initialize cron jobs for employee payments
@@ -59,40 +59,38 @@ class EmployeePaymentCron {
 	}
 
 	private async processDailyPayments() {
-		try {
-			await query("BEGIN");
-			console.log(
-				"Processing daily employee payments for the past 24 hours..."
-			);
-
-			const { rows: employees } =
-				await EmployeeModel.getAllEmployees({ type: "all" });
-			const activeEmployees = employees.filter((emp) => emp.is_active);
-
-			for (const employee of activeEmployees) {
-				// Check if employee is a supervising doctor
-				const doctor = await DoctorModel.getDoctorById(
-					employee.employee_id
-				);
-				if (doctor?.doctor_type === "supervising") {
-					continue;
-				}
-				await this.processDailyEmployeePayment(employee);
-			}
-
-			// Process supervising doctors' one-time payments for new assignments
-			await this.processSupervisingDoctorPayments();
-
-			await query("COMMIT");
-			console.log("Daily payments processed successfully");
-		} catch (error) {
-			await query("ROLLBACK");
-			console.error("Error processing daily payments:", error);
-			throw error;
-		}
+		return withTransaction(async (client) =>
+			this.processDailyPaymentsTx(executorFromClient(client))
+		);
 	}
 
-	private async processDailyEmployeePayment(employee: Employee) {
+	private async processDailyPaymentsTx(exec: QueryExecutor) {
+		console.log(
+			"Processing daily employee payments for the past 24 hours..."
+		);
+
+		const { rows: employees } =
+			await EmployeeModel.getAllEmployees({ type: "all" });
+		const activeEmployees = employees.filter((emp) => emp.is_active);
+
+		for (const employee of activeEmployees) {
+			// Check if employee is a supervising doctor
+			const doctor = await DoctorModel.getDoctorById(
+				employee.employee_id
+			, exec);
+			if (doctor?.doctor_type === "supervising") {
+				continue;
+			}
+			await this.processDailyEmployeePayment(employee, exec);
+		}
+
+		// Process supervising doctors' one-time payments for new assignments
+		await this.processSupervisingDoctorPayments(exec);
+
+		console.log("Daily payments processed successfully");
+	}
+
+	private async processDailyEmployeePayment(employee: Employee, exec: QueryExecutor = query) {
 		let basePayment = employee.base_pay || 0;
 		let extraAmount = 0;
 		let totalDeductions = 0;
@@ -103,7 +101,7 @@ class EmployeePaymentCron {
 		if (employee.need_clock_in) {
 			totalDeductions = await this.calculateAllClockInDeductions(
 				employee
-			);
+			, exec);
 		}
 
 		// Calculate extra payments
@@ -111,14 +109,14 @@ class EmployeePaymentCron {
 			case "income":
 				extraAmount = await this.calculateFacilityIncomePayment(
 					employee
-				);
+				, exec);
 				break;
 			case "per_patient":
 			case "both":
 				if (employee.per_patient_payment_type === "fixed") {
 					const result = await this.calculateFixedPerPatientPayment(
 						employee
-					);
+					, exec);
 					extraAmount = result.amount;
 					patientAssociations = result.associations;
 				}
@@ -128,11 +126,11 @@ class EmployeePaymentCron {
 				// Handle both income and per_patient
 				extraAmount += await this.calculateFacilityIncomePayment(
 					employee
-				);
+				, exec);
 				if (employee.per_patient_payment_type === "fixed") {
 					const result = await this.calculateFixedPerPatientPayment(
 						employee
-					);
+					, exec);
 					extraAmount += result.amount;
 					patientAssociations = result.associations;
 				}
@@ -157,9 +155,9 @@ class EmployeePaymentCron {
 				await EmployeePaymentModel.createPaymentWithPatients(
 					payment,
 					patientAssociations
-				);
+				, exec);
 			} else {
-				await EmployeePaymentModel.createPayment(payment);
+				await EmployeePaymentModel.createPayment(payment, exec);
 			}
 
 			// Log the deductions in clock-in records if applicable
@@ -167,7 +165,7 @@ class EmployeePaymentCron {
 				await this.updateAllClockInDeductions(
 					employee.employee_id,
 					totalDeductions
-				);
+				, exec);
 			}
 		}
 	}
@@ -176,9 +174,9 @@ class EmployeePaymentCron {
 	 * Process one-time payments for supervising doctors when assigned to patients
 	 * This payment is only made once per patient admission, not daily
 	 */
-	private async processSupervisingDoctorPayments() {
+	private async processSupervisingDoctorPayments(exec: QueryExecutor = query) {
 		// Get all supervising doctors with their per_patient_pay configured
-		const supervisingDoctorsResult = await query(
+		const supervisingDoctorsResult = await exec(
 			`SELECT d.doctor_id, d.per_patient_pay, e.name
 			 FROM Doctor d
 			 JOIN Employee e ON d.doctor_id = e.employee_id
@@ -189,7 +187,7 @@ class EmployeePaymentCron {
 		);
 
 		for (const doctor of supervisingDoctorsResult.rows) {
-			await this.processSupervisingDoctorPayment(doctor);
+			await this.processSupervisingDoctorPayment(doctor, exec);
 		}
 	}
 
@@ -197,10 +195,10 @@ class EmployeePaymentCron {
 	 * Process payment for a single supervising doctor
 	 * Checks for new patient assignments that haven't been paid yet
 	 */
-	private async processSupervisingDoctorPayment(doctor: any) {
+	private async processSupervisingDoctorPayment(doctor: any, exec: QueryExecutor = query) {
 		// Find patient assignments that haven't been paid yet for this supervising doctor
 		// We check against the current admission (patient_history_id)
-		const unpaidAssignmentsResult = await query(
+		const unpaidAssignmentsResult = await exec(
 			`SELECT DISTINCT
 				pd.patient_id,
 				p.name as patient_name,
@@ -261,7 +259,7 @@ class EmployeePaymentCron {
 		await EmployeePaymentModel.createPaymentWithPatients(
 			payment,
 			patientAssociations
-		);
+		, exec);
 
 		console.log(
 			`Created one-time payment for supervising doctor ${doctor.name}: ${totalPayment} for ${unpaidAssignments.length} patient(s)`
@@ -270,7 +268,7 @@ class EmployeePaymentCron {
 
 	private async calculateAllClockInDeductions(
 		employee: Employee
-	): Promise<number> {
+	, exec: QueryExecutor = query): Promise<number> {
 		if (!employee.need_clock_in) {
 			return 0;
 		}
@@ -279,7 +277,7 @@ class EmployeePaymentCron {
 		const past24HoursStart = new Date();
 		past24HoursStart.setHours(past24HoursStart.getHours() - 24);
 
-		const clockInsResult = await query(
+		const clockInsResult = await exec(
 			`SELECT clock_in, clock_out, pay_deduction 
 			 FROM EmployeeClockIn 
 			 WHERE employee_id = $1 
@@ -309,7 +307,7 @@ class EmployeePaymentCron {
 			const deduction = await this.calculateSingleClockInDeduction(
 				employee,
 				clockIn
-			);
+			, exec);
 			totalDeductions += deduction;
 		}
 
@@ -320,13 +318,13 @@ class EmployeePaymentCron {
 	private async calculateSingleClockInDeduction(
 		employee: Employee,
 		clockInRecord: any
-	): Promise<number> {
+	, exec: QueryExecutor = query): Promise<number> {
 		if (!employee.shift_start_time || !employee.shift_end_time) {
 			return 0;
 		}
 
 		// Check for active shift that hasn't been clocked out for more than 24 hours
-		const openClockInResult = await query(
+		const openClockInResult = await exec(
 			`SELECT clock_in 
 			 FROM EmployeeClockIn 
 			 WHERE employee_id = $1 
@@ -423,12 +421,12 @@ class EmployeePaymentCron {
 	private async updateAllClockInDeductions(
 		employeeId: number,
 		totalDeductions: number
-	) {
+	, exec: QueryExecutor = query) {
 		const past24HoursStart = new Date();
 		past24HoursStart.setHours(past24HoursStart.getHours() - 24);
 
 		// Get unprocessed clock-ins
-		const clockInsResult = await query(
+		const clockInsResult = await exec(
 			`SELECT clock_in, clock_out 
 			 FROM EmployeeClockIn 
 			 WHERE employee_id = $1 
@@ -444,7 +442,7 @@ class EmployeePaymentCron {
 			const deductionPerRecord = totalDeductions / numRecords;
 
 			for (const clockIn of clockInsResult.rows) {
-				await query(
+				await exec(
 					`UPDATE EmployeeClockIn 
 					 SET pay_deduction = $1 
 					 WHERE employee_id = $2 
@@ -533,7 +531,7 @@ class EmployeePaymentCron {
 
 	private async calculateFacilityIncomePayment(
 		employee: Employee
-	): Promise<number> {
+	, exec: QueryExecutor = query): Promise<number> {
 		if (!employee.extra_amount || employee.extra_amount <= 0) {
 			return 0;
 		}
@@ -542,7 +540,7 @@ class EmployeePaymentCron {
 		const past24HoursStart = new Date();
 		past24HoursStart.setHours(past24HoursStart.getHours() - 24);
 
-		const incomeResult = await query(
+		const incomeResult = await exec(
 			`SELECT 
 				COALESCE(SUM(b.paid_amount), 0) as patient_payments,
 				COALESCE(
@@ -566,7 +564,7 @@ class EmployeePaymentCron {
 
 		// Calculate deductions if percentage_scope is 'after_deductions'
 		if (employee.percentage_scope === "after_deductions") {
-			const deductionsResult = await query(
+			const deductionsResult = await exec(
 				`SELECT 
 					COALESCE( (SELECT SUM(ep.payment_amount) FROM EmployeePayment ep WHERE ep.issued_timestamp >= $1), 0) as employee_costs,
 					COALESCE( (SELECT SUM(ds.buy_quantity * ds.buy_price) FROM DrugShipment ds WHERE ds.received_date >= $1::date), 0) as drug_costs,
@@ -588,7 +586,7 @@ class EmployeePaymentCron {
 
 	private async calculateFixedPerPatientPayment(
 		employee: Employee
-	): Promise<{ amount: number; associations: PaymentPatientAssociation[] }> {
+	, exec: QueryExecutor = query): Promise<{ amount: number; associations: PaymentPatientAssociation[] }> {
 		if (!employee.extra_amount || employee.extra_amount <= 0) {
 			return { amount: 0, associations: [] };
 		}
@@ -620,7 +618,7 @@ class EmployeePaymentCron {
 		}
 
 		// Get specific patient assignments that haven't been paid yet
-		const assignmentResult = await query(
+		const assignmentResult = await exec(
 			`SELECT dsa.*, p.name as patient_name, ph.patient_history_id, ph.diagnosis, ph.discharge_time
     	 FROM DailyStaffAssignment dsa
     	 JOIN Patient p ON dsa.patient_id = p.patient_id
@@ -677,7 +675,7 @@ class EmployeePaymentCron {
 
 		// Mark assignments as payment processed
 		if (totalPayment > 0) {
-			await query(
+			await exec(
 				`UPDATE DailyStaffAssignment 
     	     	SET payment_processed = TRUE 
     	     	WHERE employee_id = $1 AND work_date = $2 AND payment_processed = FALSE`,
@@ -689,41 +687,36 @@ class EmployeePaymentCron {
 	}
 
 	private async processPerPatientDismissalPayments() {
-		try {
-			await query("BEGIN");
+		return withTransaction(async (client) =>
+			this.processPerPatientDismissalPaymentsTx(executorFromClient(client))
+		);
+	}
 
-			// Find recently dismissed patients (within last hour)
-			const past1Hour = new Date();
-			past1Hour.setHours(past1Hour.getHours() - 1);
+	private async processPerPatientDismissalPaymentsTx(exec: QueryExecutor) {
 
-			const dismissedPatientsResult = await query(
-				`SELECT DISTINCT ph.patient_history_id, ph.patient_id, ph.bill_id, 
-				        b.paid_amount, ph.discharge_time
-				 FROM PatientHistory ph
-				 JOIN Bill b ON ph.bill_id = b.bill_id
-				 WHERE ph.discharge_time IS NOT NULL
-				 AND ph.discharge_time >= $1
-				 AND b.paid_amount > 0`,
-				[past1Hour.toISOString()]
-			);
+		// Find recently dismissed patients (within last hour)
+		const past1Hour = new Date();
+		past1Hour.setHours(past1Hour.getHours() - 1);
 
-			for (const dismissedPatient of dismissedPatientsResult.rows) {
-				await this.processPerPatientDismissalPayment(dismissedPatient);
-			}
+		const dismissedPatientsResult = await exec(
+			`SELECT DISTINCT ph.patient_history_id, ph.patient_id, ph.bill_id,
+			        b.paid_amount, ph.discharge_time
+			 FROM PatientHistory ph
+			 JOIN Bill b ON ph.bill_id = b.bill_id
+			 WHERE ph.discharge_time IS NOT NULL
+			 AND ph.discharge_time >= $1
+			 AND b.paid_amount > 0`,
+			[past1Hour.toISOString()]
+		);
 
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			console.error(
-				"Error processing per-patient dismissal payments:",
-				error
-			);
+		for (const dismissedPatient of dismissedPatientsResult.rows) {
+			await this.processPerPatientDismissalPayment(dismissedPatient, exec);
 		}
 	}
 
 	private async processPerPatientDismissalPayment(
 		dismissedPatient: any
-	): Promise<void> {
+	, exec: QueryExecutor = query): Promise<void> {
 		const {
 			patient_history_id,
 			patient_id,
@@ -733,7 +726,7 @@ class EmployeePaymentCron {
 		} = dismissedPatient;
 
 		// Get patient info for associations
-		const patientInfoResult = await query(
+		const patientInfoResult = await exec(
 			`SELECT p.patient_id, p.name, ph.patient_history_id, ph.diagnosis,
         	        ph.admission_time, ph.discharge_time
         	 FROM Patient p
@@ -753,7 +746,7 @@ class EmployeePaymentCron {
 			.split("T")[0];
 
 		// Get all staff assignments for this patient ONLY within this admission period
-		const staffResult = await query(
+		const staffResult = await exec(
 			`SELECT DISTINCT dsa.employee_id, e.extra_amount, e.percentage_scope,
 	                e.per_patient_payment_type, e.extra_payment_type, e.employee_type,
 	                e.shift_end_time, e.shift_start_time, e.shift_type,
@@ -821,7 +814,7 @@ class EmployeePaymentCron {
 					);
 
 					// Mark assignment as processed but don't pay
-					await query(
+					await exec(
 						`UPDATE DailyStaffAssignment 
 						 SET payment_processed = TRUE 
 						 WHERE employee_id = $1
@@ -848,7 +841,7 @@ class EmployeePaymentCron {
 
 			// Calculate deductions if percentage_scope is 'after_deductions'
 			if (staff.percentage_scope === "after_deductions") {
-				const deductionsResult = await query(
+				const deductionsResult = await exec(
 					`SELECT 
 	                	    COALESCE(b.administrative_expenses, 0) as admin_expenses,
 	                	    COALESCE(b.discount, 0) as discount
@@ -897,10 +890,10 @@ class EmployeePaymentCron {
 				await EmployeePaymentModel.createPaymentWithPatients(
 					payment,
 					associations
-				);
+				, exec);
 
 				// Mark this staff assignment as payment processed
-				await query(
+				await exec(
 					`UPDATE DailyStaffAssignment 
                 	 SET payment_processed = TRUE 
                 	 WHERE employee_id = $1

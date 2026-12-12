@@ -1,5 +1,5 @@
 // src/app/models/DrugUsage.model.ts
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
 	DrugUsageWithDetails,
 	CreateDrugUsageDTO,
@@ -35,7 +35,8 @@ export class DrugUsageModel {
 	}
 
 	async getDrugUsageById(
-		usageId: number
+		usageId: number,
+		exec: QueryExecutor = query
 	): Promise<DrugUsageWithDetails | null> {
 		try {
 			const sql = `
@@ -51,7 +52,7 @@ export class DrugUsageModel {
                 JOIN Patient p ON du.patient_id = p.patient_id
                 WHERE du.usage_id = $1;
             `;
-			const result = await query(sql, [usageId]);
+			const result = await exec(sql, [usageId]);
 			return result.rows[0] || null;
 		} catch (error) {
 			throw error;
@@ -62,83 +63,91 @@ export class DrugUsageModel {
 		data: CreateDrugUsageDTO,
 		userId: number
 	): Promise<DrugUsageWithDetails> {
-		try {
-			await query("BEGIN");
+		return withTransaction(async (client) =>
+			this.createDrugUsageTx(data, userId, executorFromClient(client))
+		);
+	}
 
-			// Get drug details to validate and convert quantity
-			const drugResult = await query(
-				`
-                SELECT unit_conversion, frequency, is_obligatory_continuous 
-                FROM DrugCard 
+	private async createDrugUsageTx(
+		data: CreateDrugUsageDTO,
+		userId: number,
+		exec: QueryExecutor
+	): Promise<DrugUsageWithDetails> {
+
+		// Get drug details to validate and convert quantity
+		const drugResult = await exec(
+			`
+                SELECT unit_conversion, frequency, is_obligatory_continuous
+                FROM DrugCard
                 WHERE drug_id = $1
             `,
-				[data.drug_id]
-			);
+			[data.drug_id]
+		);
 
-			if (drugResult.rows.length === 0) {
-				throw new Error("Drug not found");
-			}
+		if (drugResult.rows.length === 0) {
+			throw new Error("Drug not found");
+		}
 
-			// Verify patient exists
-			const patientResult = await query(
-				"SELECT patient_id FROM Patient WHERE patient_id = $1",
-				[data.patient_id]
-			);
+		// Verify patient exists
+		const patientResult = await exec(
+			"SELECT patient_id FROM Patient WHERE patient_id = $1",
+			[data.patient_id]
+		);
 
-			if (patientResult.rows.length === 0) {
-				throw new Error("Patient not found");
-			}
+		if (patientResult.rows.length === 0) {
+			throw new Error("Patient not found");
+		}
 
-			// Verify shipment exists and belongs to the correct drug
-			const shipmentResult = await query(
-				`
-            	SELECT shipment_id, quantity 
-            	FROM DrugShipment 
-            	WHERE shipment_id = $1 AND drug_id = $2
-        	`,
-				[data.shipment_id, data.drug_id]
-			);
+		// Verify shipment exists and belongs to the correct drug
+		const shipmentResult = await exec(
+			`
+			SELECT shipment_id, quantity
+			FROM DrugShipment
+			WHERE shipment_id = $1 AND drug_id = $2
+		`,
+			[data.shipment_id, data.drug_id]
+		);
 
-			if (shipmentResult.rows.length === 0) {
-				throw new Error("Invalid shipment for this drug");
-			}
+		if (shipmentResult.rows.length === 0) {
+			throw new Error("Invalid shipment for this drug");
+		}
 
-			// Check if sufficient quantity available in specified shipment
-			if (data.quantity > shipmentResult.rows[0].quantity) {
-				throw new Error("Insufficient quantity in selected shipment");
-			}
+		// Check if sufficient quantity available in specified shipment
+		if (data.quantity > shipmentResult.rows[0].quantity) {
+			throw new Error("Insufficient quantity in selected shipment");
+		}
 
-			// Update shipment quantity
-			await query(
-				`
+		// Update shipment quantity
+		await exec(
+			`
             	UPDATE DrugShipment
             	SET quantity = quantity - $1
             	WHERE shipment_id = $2;
         	`,
-				[data.quantity, data.shipment_id]
-			);
+			[data.quantity, data.shipment_id]
+		);
 
-			// Create transaction for the drug usage
-			const transactionResult = await query(
-				`
+		// Create transaction for the drug usage
+		const transactionResult = await exec(
+			`
                 INSERT INTO DrugTransaction (
                     shipment_id, transaction_type, quantity,
                     price, created_by_user_id, patient_id
-                )	
-                VALUES ($1, 'patient', $2, $3, $4, $5)	
+                )
+                VALUES ($1, 'patient', $2, $3, $4, $5)
                 RETURNING transaction_id;
             `,
-				[
-					shipmentResult.rows[0].shipment_id,
-					data.quantity,
-					data.price,
-					userId,
-					data.patient_id
-				]
-			);
+			[
+				shipmentResult.rows[0].shipment_id,
+				data.quantity,
+				data.price,
+				userId,
+				data.patient_id
+			]
+		);
 
-			// Create drug usage record
-			const usageSql = `
+		// Create drug usage record
+		const usageSql = `
                 INSERT INTO DrugUsage (
                     patient_id, drug_id, transaction_id, patient_history_id,
                     remaining_quantity, last_administered
@@ -147,83 +156,78 @@ export class DrugUsageModel {
                 RETURNING *;
             `;
 
-			const usageResult = await query(usageSql, [
-				data.patient_id,
-				data.drug_id,
-				transactionResult.rows[0].transaction_id,
-				data.patient_history_id,
-				data.quantity
-			]);
+		const usageResult = await exec(usageSql, [
+			data.patient_id,
+			data.drug_id,
+			transactionResult.rows[0].transaction_id,
+			data.patient_history_id,
+			data.quantity
+		]);
 
-			// Get full usage details
-			const usage = await this.getDrugUsageById(
-				usageResult.rows[0].usage_id
-			);
+		// Get full usage details
+		const usage = await this.getDrugUsageById(
+			usageResult.rows[0].usage_id
+		, exec);
 
-			await query("COMMIT");
-			return usage!;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return usage!;
 	}
-
 	async updateDrugUsage(
 		data: UpdateDrugUsageDTO
 	): Promise<DrugUsageWithDetails> {
-		try {
-			await query("BEGIN");
+		return withTransaction(async (client) =>
+			this.updateDrugUsageTx(data, executorFromClient(client))
+		);
+	}
 
-			// Check if usage exists
-			const existingUsage = await this.getDrugUsageById(data.usage_id);
-			if (!existingUsage) {
-				throw new Error("Drug usage not found");
+	private async updateDrugUsageTx(
+		data: UpdateDrugUsageDTO,
+		exec: QueryExecutor
+	): Promise<DrugUsageWithDetails> {
+
+		// Check if usage exists
+		const existingUsage = await this.getDrugUsageById(data.usage_id, exec);
+		if (!existingUsage) {
+			throw new Error("Drug usage not found");
+		}
+
+		const updates: string[] = [];
+		const values: unknown[] = [];
+		let paramCount = 1;
+
+		if (data.remaining_quantity !== undefined) {
+			if (data.remaining_quantity < 0) {
+				throw new Error("Remaining quantity cannot be negative");
 			}
+			updates.push(`remaining_quantity = $${paramCount}`);
+			values.push(data.remaining_quantity);
+			paramCount++;
+		}
 
-			const updates: string[] = [];
-			const values: unknown[] = [];
-			let paramCount = 1;
+		if (data.last_administered !== undefined) {
+			updates.push(`last_administered = $${paramCount}`);
+			values.push(data.last_administered);
+			paramCount++;
+		}
 
-			if (data.remaining_quantity !== undefined) {
-				if (data.remaining_quantity < 0) {
-					throw new Error("Remaining quantity cannot be negative");
-				}
-				updates.push(`remaining_quantity = $${paramCount}`);
-				values.push(data.remaining_quantity);
-				paramCount++;
-			}
+		if (updates.length === 0) {
+			return existingUsage;
+		}
 
-			if (data.last_administered !== undefined) {
-				updates.push(`last_administered = $${paramCount}`);
-				values.push(data.last_administered);
-				paramCount++;
-			}
-
-			if (updates.length === 0) {
-				return existingUsage;
-			}
-
-			values.push(data.usage_id);
-			const sql = `
+		values.push(data.usage_id);
+		const sql = `
                 UPDATE DrugUsage
                 SET ${updates.join(", ")}
                 WHERE usage_id = $${paramCount}
                 RETURNING *;
             `;
 
-			await query(sql, values);
+		await exec(sql, values);
 
-			// Get updated usage with full details
-			const updatedUsage = await this.getDrugUsageById(data.usage_id);
+		// Get updated usage with full details
+		const updatedUsage = await this.getDrugUsageById(data.usage_id, exec);
 
-			await query("COMMIT");
-			return updatedUsage!;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return updatedUsage!;
 	}
-
 	async getPendingAdministrations(): Promise<
 		Array<PendingAdministration & DrugCard & Patient>
 	> {

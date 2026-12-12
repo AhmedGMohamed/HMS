@@ -1,5 +1,5 @@
 // src/app/models/EmployeePayment.model.ts
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import { resolveSortColumn } from "../utils/sortColumns.js";
 import {
 	EmployeePayment,
@@ -307,7 +307,8 @@ export default class EmployeePaymentModel {
 	}
 
 	static async createPayment(
-		dto: CreateEmployeePaymentDTO
+		dto: CreateEmployeePaymentDTO,
+		exec: QueryExecutor = query
 	): Promise<EmployeePayment> {
 		const sql = `
       INSERT INTO EmployeePayment (
@@ -325,7 +326,7 @@ export default class EmployeePaymentModel {
 			dto.extra_amount,
 			dto.paid_by_user_id
 		];
-		const { rows } = await query(sql, values);
+		const { rows } = await exec(sql, values);
 		return rows[0];
 	}
 
@@ -389,84 +390,101 @@ export default class EmployeePaymentModel {
 
 	static async createPaymentWithPatients(
 		paymentData: CreateEmployeePaymentDTO,
-		patientAssociations: PaymentPatientAssociation[]
+		patientAssociations: PaymentPatientAssociation[],
+		exec?: QueryExecutor
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Create the payment record
-			const paymentResult = await this.createPayment(paymentData);
-			const paymentId = paymentResult.payment_id;
+		if (exec) {
+			return this.createPaymentWithPatientsTx(paymentData, patientAssociations, exec);
+		}
+		return withTransaction(async (client) =>
+			this.createPaymentWithPatientsTx(paymentData, patientAssociations, executorFromClient(client))
+		);
+	}
 
-			// Create patient associations
-			for (const association of patientAssociations) {
-				await query(
-					`INSERT INTO EmployeePaymentPatient (
+	private static async createPaymentWithPatientsTx(
+		paymentData: CreateEmployeePaymentDTO,
+		patientAssociations: PaymentPatientAssociation[],
+		exec: QueryExecutor
+	): Promise<any> {
+		const paymentResult = await this.createPayment(paymentData, exec);
+		const paymentId = paymentResult.payment_id;
+
+		// Create patient associations
+		for (const association of patientAssociations) {
+			await exec(
+				`INSERT INTO EmployeePaymentPatient (
                 		    payment_id, patient_id, patient_history_id, work_date,
                 		    hours_worked, payment_amount, payment_type, active_service_id
                 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-					[
-						paymentId,
-						association.patient_id,
-						association.patient_history_id,
-						association.work_date,
-						association.hours_worked,
-						association.payment_amount,
-						association.payment_type,
-						association.active_service_id || null
-					]
-				);
-			}
-
-			await query("COMMIT");
-			return paymentResult;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+				[
+					paymentId,
+					association.patient_id,
+					association.patient_history_id,
+					association.work_date,
+					association.hours_worked,
+					association.payment_amount,
+					association.payment_type,
+					association.active_service_id || null
+				]
+			);
 		}
+
+		return paymentResult;
 	}
 
-	static async removeServicePayments(activeServiceId: number): Promise<void> {
-		await query("BEGIN");
-		try {
-			// Find payments associated with this service
-			const findPaymentsSql = `
-				SELECT payment_id 
-				FROM EmployeePaymentPatient 
-				WHERE active_service_id = $1
+	static async removeServicePayments(
+		activeServiceId: number,
+		exec?: QueryExecutor
+	): Promise<void> {
+		if (exec) {
+			return this.removeServicePaymentsTx(activeServiceId, exec);
+		}
+		return withTransaction(async (client) =>
+			this.removeServicePaymentsTx(
+				activeServiceId,
+				executorFromClient(client)
+			)
+		);
+	}
+
+	private static async removeServicePaymentsTx(
+		activeServiceId: number,
+		exec: QueryExecutor
+	): Promise<void> {
+		// Find payments associated with this service
+		const findPaymentsSql = `
+			SELECT payment_id
+			FROM EmployeePaymentPatient
+			WHERE active_service_id = $1
+		`;
+		const result = await exec(findPaymentsSql, [activeServiceId]);
+
+		if (result.rows.length > 0) {
+			const paymentIds = result.rows.map(row => row.payment_id);
+
+			// Void or delete payments
+			// Check if any are already paid
+			const checkPaidSql = `
+				SELECT payment_id FROM EmployeePayment
+				WHERE payment_id = ANY($1) AND is_paid = true
 			`;
-			const result = await query(findPaymentsSql, [activeServiceId]);
+			const paidResult = await exec(checkPaidSql, [paymentIds]);
 
-			if (result.rows.length > 0) {
-				const paymentIds = result.rows.map(row => row.payment_id);
+			if (paidResult.rows.length > 0) {
+				// Some are paid, only void unpaid ones
+				const paidIds = paidResult.rows.map(r => r.payment_id);
+				const unpaidIds = paymentIds.filter(id => !paidIds.includes(id));
 
-				// Void or delete payments
-				// Check if any are already paid
-				const checkPaidSql = `
-					SELECT payment_id FROM EmployeePayment 
-					WHERE payment_id = ANY($1) AND is_paid = true
-				`;
-				const paidResult = await query(checkPaidSql, [paymentIds]);
-
-				if (paidResult.rows.length > 0) {
-					// Some are paid, only void unpaid ones
-					const paidIds = paidResult.rows.map(r => r.payment_id);
-					const unpaidIds = paymentIds.filter(id => !paidIds.includes(id));
-
-					if (unpaidIds.length > 0) {
-						await query(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [unpaidIds]);
-					}
-				} else {
-					// All unpaid, void them
-					await query(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [paymentIds]);
+				if (unpaidIds.length > 0) {
+					await exec(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [unpaidIds]);
 				}
+			} else {
+				// All unpaid, void them
+				await exec(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [paymentIds]);
 			}
-
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
-	}
+
+}
 
 	async getPaymentWithPatients(paymentId: number): Promise<any> {
 		const paymentResult = await query(
