@@ -1390,88 +1390,105 @@ export class PatientModel {
 		userId: number,
 		startDate: Date = new Date()
 	): Promise<{ service: Service; billDetail: BillDetail }> {
-		await query("BEGIN");
-		try {
-			// Validate patient exists and is admitted
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+		return withTransaction(async (client) =>
+			this.addServiceToPatientTx(
+				patientId,
+				serviceId,
+				userId,
+				startDate,
+				executorFromClient(client)
+			)
+		);
+	}
 
-			// Validate service exists
-			const serviceCheck = await query(
-				"SELECT * FROM Service WHERE service_id = $1",
-				[serviceId]
+	private async addServiceToPatientTx(
+		patientId: number,
+		serviceId: number,
+		userId: number,
+		startDate: Date,
+		exec: QueryExecutor
+	): Promise<{ service: Service; billDetail: BillDetail }> {
+		// Validate patient exists and is admitted
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
+		}
+
+		// Validate service exists
+		const serviceCheck = await exec(
+			"SELECT * FROM Service WHERE service_id = $1",
+			[serviceId]
+		);
+		if (serviceCheck.rows.length === 0) {
+			throw new Error("Service not found");
+		}
+
+		let is_active = true;
+		if ((serviceCheck.rows[0] as Service).service_type === "once") {
+			is_active = false;
+		}
+
+		if (!currentAdmission.pricelist_id) {
+			throw new Error(
+				"No pricelist selected for the current admission"
 			);
-			if (serviceCheck.rows.length === 0) {
-				throw new Error("Service not found");
-			}
+		}
 
-			let is_active = true;
-			if ((serviceCheck.rows[0] as Service).service_type === "once") {
-				is_active = false;
-			}
-
-			if (!currentAdmission.pricelist_id) {
-				throw new Error(
-					"No pricelist selected for the current admission"
-				);
-			}
-
-			// Add service to active patient services
-			const activeServiceSql = `
+		// Add service to active patient services
+		const activeServiceSql = `
                 INSERT INTO ActivePatientService (
                     patient_id, patient_history_id, service_id, start_date, is_active, last_renewed
                 ) VALUES ($1, $2, $3, $4, $5, NULL)
                 RETURNING *;
             `;
-			const activeServiceResult = await query(activeServiceSql, [
-				patientId,
-				currentAdmission.patient_history_id,
-				serviceId,
-				startDate,
-				is_active
-			]);
+		const activeServiceResult = await exec(activeServiceSql, [
+			patientId,
+			currentAdmission.patient_history_id,
+			serviceId,
+			startDate,
+			is_active
+		]);
 
-			let priceSql = `
-					SELECT price FROM ServicePrice
-					WHERE service_id = $1 AND pricelist_id = $2
-				`;
-
-			const priceResult = await query(priceSql, [
-				serviceId,
-				currentAdmission.pricelist_id
-			]);
-			const price = priceResult.rows[0]?.price || 0;
-
-			// Add service to bill
-			const billDetailSql = `
-				INSERT INTO BillDetail (
-					bill_id, active_service_id, service_id, quantity, unit_price, 
-					charge_type, sale_type, generated_at
-				) VALUES ($1, $2, $3, 1, $4, 'service', 'admitted', CURRENT_TIMESTAMP)
-				RETURNING *;
+		let priceSql = `
+				SELECT price FROM ServicePrice
+				WHERE service_id = $1 AND pricelist_id = $2
 			`;
-			const billDetailResult = await query(billDetailSql, [
-				currentAdmission.bill_id,
-				activeServiceResult.rows[0].active_service_id,
-				serviceId,
-				price
-			]);
 
-			// Update bill total
-			await this.updateBillTotal(currentAdmission.bill_id!);
+		const priceResult = await exec(priceSql, [
+			serviceId,
+			currentAdmission.pricelist_id
+		]);
+		const price = priceResult.rows[0]?.price || 0;
 
-			// Handle service drugs if any
-			await this.addServiceDrugsToPatient(
-				patientId,
-				serviceId,
-				currentAdmission.bill_id!,
-				userId
-			);
+		// Add service to bill
+		const billDetailSql = `
+			INSERT INTO BillDetail (
+				bill_id, active_service_id, service_id, quantity, unit_price,
+				charge_type, sale_type, generated_at
+			) VALUES ($1, $2, $3, 1, $4, 'service', 'admitted', CURRENT_TIMESTAMP)
+			RETURNING *;
+		`;
+		const billDetailResult = await exec(billDetailSql, [
+			currentAdmission.bill_id,
+			activeServiceResult.rows[0].active_service_id,
+			serviceId,
+			price
+		]);
 
-			// Create Doctor Service Payment
-			const doctors = await query(`
+		// Update bill total
+		await this.updateBillTotal(currentAdmission.bill_id!, exec);
+
+		// Handle service drugs if any
+		await this.addServiceDrugsToPatient(
+			patientId,
+			serviceId,
+			currentAdmission.bill_id!,
+			userId,
+		exec
+		);
+
+		// Create Doctor Service Payment
+		const doctors = await exec(`
                 SELECT d.doctor_id, d.doctor_type, e.extra_payment_type, e.percentage_scope, dsp.price
                 FROM PatientDoctor pd
                 JOIN Doctor d ON pd.doctor_id = d.doctor_id
@@ -1480,142 +1497,152 @@ export class PatientModel {
                 WHERE pd.patient_id = $2 AND pd.unassigned_at IS NULL
             `, [serviceId, patientId]);
 
-			for (const doctor of doctors.rows) {
-				if (Number(doctor.price) > 0) {
+		for (const doctor of doctors.rows) {
+			if (Number(doctor.price) > 0) {
 
-					const payment: CreateEmployeePaymentDTO = {
-						employee_id: doctor.doctor_id,
-						payment_amount: 0.0,
+				const payment: CreateEmployeePaymentDTO = {
+					employee_id: doctor.doctor_id,
+					payment_amount: 0.0,
+					payment_type: "service",
+					extra_payment_type: doctor.extra_payment_type || "per_patient",
+					extra_amount: doctor.price,
+					percentage_scope: doctor.percentage_scope,
+					paid_by_user_id: null
+				};
+
+				const workDate = new Date().toISOString().split("T")[0];
+
+				const associations: PaymentPatientAssociation[] = [
+					{
+						patient_id: patientId,
+						patient_history_id: currentAdmission.patient_history_id,
+						work_date: workDate,
+						hours_worked: 0.0,
+						payment_amount: doctor.price,
 						payment_type: "service",
-						extra_payment_type: doctor.extra_payment_type || "per_patient",
-						extra_amount: doctor.price,
-						percentage_scope: doctor.percentage_scope,
-						paid_by_user_id: null
-					};
+						active_service_id: activeServiceResult.rows[0].active_service_id
+					}
+				];
 
-					const workDate = new Date().toISOString().split("T")[0];
-
-					const associations: PaymentPatientAssociation[] = [
-						{
-							patient_id: patientId,
-							patient_history_id: currentAdmission.patient_history_id,
-							work_date: workDate,
-							hours_worked: 0.0,
-							payment_amount: doctor.price,
-							payment_type: "service",
-							active_service_id: activeServiceResult.rows[0].active_service_id
-						}
-					];
-
-					await EmployeePaymentModel.createPaymentWithPatients(
-						payment,
-						associations
-					);
-				}
+				await EmployeePaymentModel.createPaymentWithPatients(
+					payment,
+					associations,
+				exec
+				);
 			}
-
-			await query("COMMIT");
-			return {
-				service: activeServiceResult.rows[0],
-				billDetail: billDetailResult.rows[0]
-			};
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
-	}
+
+		return {
+			service: activeServiceResult.rows[0],
+			billDetail: billDetailResult.rows[0]
+		};
+}
 
 	// Updated method: Stop service (deactivate but keep billing)
 	async stopServiceForPatient(
 		patientId: number,
 		activeServiceId: number
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Find active service
-			const activeServiceSql = `
+		return withTransaction(async (client) =>
+			this.stopServiceForPatientTx(
+				patientId,
+				activeServiceId,
+				executorFromClient(client)
+			)
+		);
+	}
+
+	private async stopServiceForPatientTx(
+		patientId: number,
+		activeServiceId: number,
+		exec: QueryExecutor
+	): Promise<any> {
+		// Find active service
+		const activeServiceSql = `
                 SELECT * FROM ActivePatientService 
                 WHERE patient_id = $1 AND active_service_id = $2 AND is_active = true;
             `;
-			const activeServiceResult = await query(activeServiceSql, [
-				patientId,
-				activeServiceId
-			]);
+		const activeServiceResult = await exec(activeServiceSql, [
+			patientId,
+			activeServiceId
+		]);
 
-			if (activeServiceResult.rows.length === 0) {
-				throw new Error("Active service not found");
-			}
+		if (activeServiceResult.rows.length === 0) {
+			throw new Error("Active service not found");
+		}
 
-			// Deactivate service
-			await query(
-				`UPDATE ActivePatientService 
+		// Deactivate service
+		await exec(
+			`UPDATE ActivePatientService
                  SET is_active = false, end_date = CURRENT_TIMESTAMP 
                  WHERE active_service_id = $1`,
-				[activeServiceResult.rows[0].active_service_id]
-			);
+			[activeServiceResult.rows[0].active_service_id]
+		);
 
-			await query("COMMIT");
-			return activeServiceResult.rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
-	}
+		return activeServiceResult.rows[0];
+}
 
 	// New method: Completely remove service and its billing
 	async removeServiceFromPatient(
 		patientId: number,
 		activeServiceId: number
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Validate patient exists and is admitted
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+		return withTransaction(async (client) =>
+			this.removeServiceFromPatientTx(
+				patientId,
+				activeServiceId,
+				executorFromClient(client)
+			)
+		);
+	}
 
-			// Find active service
-			const activeServiceSql = `
+	private async removeServiceFromPatientTx(
+		patientId: number,
+		activeServiceId: number,
+		exec: QueryExecutor
+	): Promise<any> {
+		// Validate patient exists and is admitted
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
+		}
+
+		// Find active service
+		const activeServiceSql = `
                 SELECT * FROM ActivePatientService 
                 WHERE patient_id = $1 AND active_service_id = $2;
             `;
-			const serviceResult = await query(activeServiceSql, [
-				patientId,
-				activeServiceId
-			]);
+		const serviceResult = await exec(activeServiceSql, [
+			patientId,
+			activeServiceId
+		]);
 
-			if (serviceResult.rows.length === 0) {
-				throw new Error("Patient service not found");
-			}
-
-			// Remove service charges from bill
-			await query(
-				`DELETE FROM BillDetail 
-				 WHERE bill_id = $1 AND active_service_id = $2`,
-				[currentAdmission.bill_id, activeServiceId]
-			);
-
-			// Remove service payments
-			await EmployeePaymentModel.removeServicePayments(activeServiceId);
-
-			// Remove service from ActivePatientService
-			await query(
-				`DELETE FROM ActivePatientService 
-                 WHERE active_service_id = $1`,
-				[serviceResult.rows[0].active_service_id]
-			);
-
-			// Update bill total
-			await this.updateBillTotal(currentAdmission.bill_id!);
-
-			await query("COMMIT");
-			return serviceResult.rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+		if (serviceResult.rows.length === 0) {
+			throw new Error("Patient service not found");
 		}
-	}
+
+		// Remove service charges from bill
+		await exec(
+			`DELETE FROM BillDetail
+			 WHERE bill_id = $1 AND active_service_id = $2`,
+			[currentAdmission.bill_id, activeServiceId]
+		);
+
+		// Remove service payments
+		await EmployeePaymentModel.removeServicePayments(activeServiceId, exec);
+
+		// Remove service from ActivePatientService
+		await exec(
+			`DELETE FROM ActivePatientService
+                 WHERE active_service_id = $1`,
+			[serviceResult.rows[0].active_service_id]
+		);
+
+		// Update bill total
+		await this.updateBillTotal(currentAdmission.bill_id!, exec);
+
+		return serviceResult.rows[0];
+}
 
 	// TODO: Implement proper service drug linking for accurate removal
 	/**	private async removeServiceDrugsFromPatient(

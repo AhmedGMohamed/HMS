@@ -428,48 +428,59 @@ export default class EmployeePaymentModel {
 		return paymentResult;
 	}
 
-	static async removeServicePayments(activeServiceId: number): Promise<void> {
-		await query("BEGIN");
-		try {
-			// Find payments associated with this service
-			const findPaymentsSql = `
-				SELECT payment_id 
-				FROM EmployeePaymentPatient 
-				WHERE active_service_id = $1
-			`;
-			const result = await query(findPaymentsSql, [activeServiceId]);
-
-			if (result.rows.length > 0) {
-				const paymentIds = result.rows.map(row => row.payment_id);
-
-				// Void or delete payments
-				// Check if any are already paid
-				const checkPaidSql = `
-					SELECT payment_id FROM EmployeePayment 
-					WHERE payment_id = ANY($1) AND is_paid = true
-				`;
-				const paidResult = await query(checkPaidSql, [paymentIds]);
-
-				if (paidResult.rows.length > 0) {
-					// Some are paid, only void unpaid ones
-					const paidIds = paidResult.rows.map(r => r.payment_id);
-					const unpaidIds = paymentIds.filter(id => !paidIds.includes(id));
-
-					if (unpaidIds.length > 0) {
-						await query(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [unpaidIds]);
-					}
-				} else {
-					// All unpaid, void them
-					await query(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [paymentIds]);
-				}
-			}
-
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+	static async removeServicePayments(
+		activeServiceId: number,
+		exec?: QueryExecutor
+	): Promise<void> {
+		if (exec) {
+			return this.removeServicePaymentsTx(activeServiceId, exec);
 		}
+		return withTransaction(async (client) =>
+			this.removeServicePaymentsTx(
+				activeServiceId,
+				executorFromClient(client)
+			)
+		);
 	}
+
+	private static async removeServicePaymentsTx(
+		activeServiceId: number,
+		exec: QueryExecutor
+	): Promise<void> {
+		// Find payments associated with this service
+		const findPaymentsSql = `
+			SELECT payment_id
+			FROM EmployeePaymentPatient
+			WHERE active_service_id = $1
+		`;
+		const result = await exec(findPaymentsSql, [activeServiceId]);
+
+		if (result.rows.length > 0) {
+			const paymentIds = result.rows.map(row => row.payment_id);
+
+			// Void or delete payments
+			// Check if any are already paid
+			const checkPaidSql = `
+				SELECT payment_id FROM EmployeePayment
+				WHERE payment_id = ANY($1) AND is_paid = true
+			`;
+			const paidResult = await exec(checkPaidSql, [paymentIds]);
+
+			if (paidResult.rows.length > 0) {
+				// Some are paid, only void unpaid ones
+				const paidIds = paidResult.rows.map(r => r.payment_id);
+				const unpaidIds = paymentIds.filter(id => !paidIds.includes(id));
+
+				if (unpaidIds.length > 0) {
+					await exec(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [unpaidIds]);
+				}
+			} else {
+				// All unpaid, void them
+				await exec(`UPDATE EmployeePayment SET is_void = true WHERE payment_id = ANY($1)`, [paymentIds]);
+			}
+		}
+
+}
 
 	async getPaymentWithPatients(paymentId: number): Promise<any> {
 		const paymentResult = await query(

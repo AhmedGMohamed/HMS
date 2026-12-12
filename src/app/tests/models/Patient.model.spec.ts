@@ -381,6 +381,221 @@ describe("PatientModel", () => {
 		});
 	});
 
+	describe("addServiceToPatient", () => {
+		it("should add a once service with its bill detail at the admission pricelist price", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// services[1] is a "once" service priced at 100 on every pricelist
+			const service = insertedData.services[1];
+
+			const result = await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				service.service_id,
+				insertedData.users[0].user_id
+			);
+
+			expect(result.service.service_id).toBe(service.service_id);
+			expect(Number(result.billDetail.unit_price)).toBe(100);
+
+			const aps = await query(
+				"SELECT active_service_id, is_active FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, service.service_id]
+			);
+			expect(aps.rows[0].is_active).toBe(false);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE active_service_id = $1",
+				[aps.rows[0].active_service_id]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject an unknown service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const before = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE patient_id = $1",
+				[seeded.patient_id]
+			);
+
+			await expectAsync(
+				patientModel.addServiceToPatient(
+					seeded.patient_id,
+					999999,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Service not found");
+
+			const after = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE patient_id = $1",
+				[seeded.patient_id]
+			);
+			expect(after.rows[0].c).toBe(before.rows[0].c);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("stopServiceForPatient", () => {
+		it("should deactivate an active service and stamp its end date", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service stop admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// services[0] is a daily service, so the row starts active
+			await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				insertedData.services[0].service_id,
+				insertedData.users[0].user_id
+			);
+
+			const apsRows = await query(
+				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, insertedData.services[0].service_id]
+			);
+			const apsId = apsRows.rows[0].active_service_id;
+
+			await patientModel.stopServiceForPatient(seeded.patient_id, apsId);
+
+			const { rows } = await query(
+				"SELECT is_active, end_date FROM ActivePatientService WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(rows[0].is_active).toBe(false);
+			expect(rows[0].end_date).not.toBeNull();
+		});
+
+		it("should reject an unknown active service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.stopServiceForPatient(seeded.patient_id, 999999)
+			).toBeRejectedWithError("Active service not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeServiceFromPatient", () => {
+		it("should delete the service and its bill detail and void its payments", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			await patientModel.addServiceToPatient(
+				seeded.patient_id,
+				insertedData.services[1].service_id,
+				insertedData.users[0].user_id
+			);
+			const apsRows = await query(
+				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[seeded.patient_id, insertedData.services[1].service_id]
+			);
+			const apsId = apsRows.rows[0].active_service_id;
+
+			const pay = await query(
+				`INSERT INTO EmployeePayment (
+					employee_id, payment_amount, payment_type, extra_amount,
+					is_paid, is_void, paid_by_user_id
+				 ) VALUES ($1, 100, 'service', 100, false, false, $2)
+				 RETURNING payment_id`,
+				[
+					insertedData.doctors[0].doctor_id,
+					insertedData.users[0].user_id
+				]
+			);
+			await query(
+				`INSERT INTO EmployeePaymentPatient (
+					payment_id, patient_id, patient_history_id, work_date,
+					hours_worked, payment_amount, payment_type, active_service_id
+				 ) VALUES ($1, $2, $3, '2026-01-01', 0, 100, 'service', $4)`,
+				[
+					pay.rows[0].payment_id,
+					seeded.patient_id,
+					admission!.patient_history_id,
+					apsId
+				]
+			);
+
+			await patientModel.removeServiceFromPatient(seeded.patient_id, apsId);
+
+			const detail = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(detail.rows[0].c).toBe(0);
+			const aps = await query(
+				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE active_service_id = $1",
+				[apsId]
+			);
+			expect(aps.rows[0].c).toBe(0);
+			const payment = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[pay.rows[0].payment_id]
+			);
+			expect(payment.rows[0].is_void).toBe(true);
+		});
+
+		it("should reject an unknown patient service without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Service remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			await expectAsync(
+				patientModel.removeServiceFromPatient(seeded.patient_id, 999999)
+			).toBeRejectedWithError("Patient service not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
 	describe("searchPatients", () => {
 		it("should find patients by exact name match", async () => {
 			const result = await patientModel.searchPatients("John Patient");

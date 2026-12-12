@@ -438,4 +438,69 @@ describe("EmployeePaymentModel", () => {
 			expect(after.rows[0].c).toBe(before.rows[0].c);
 		});
 	});
+
+	describe("removeServicePayments", () => {
+		const arrangeServicePayment = async () => {
+			const aps = insertedData.activePatientServices[0];
+			const history = insertedData.patientHistories[0];
+			const payment =
+				await EmployeePaymentModel.createPaymentWithPatients(
+					{
+						employee_id: insertedData.employees[0].employee_id,
+						payment_amount: 0,
+						payment_type: "service",
+						extra_payment_type: "per_patient",
+						extra_amount: 100,
+						paid_by_user_id: null
+					},
+					[
+						{
+							patient_id: history.patient_id,
+							patient_history_id: history.patient_history_id,
+							work_date: "2026-01-01",
+							hours_worked: 0,
+							payment_amount: 100,
+							payment_type: "service",
+							active_service_id: aps.active_service_id
+						}
+					]
+				);
+			return {
+				apsId: aps.active_service_id,
+				paymentId: payment.payment_id
+			};
+		};
+
+		it("should void unpaid payments for the service in its own transaction", async () => {
+			const { apsId, paymentId } = await arrangeServicePayment();
+
+			await EmployeePaymentModel.removeServicePayments(apsId);
+
+			const { rows } = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[paymentId]
+			);
+			expect(rows[0].is_void).toBe(true);
+		});
+
+		it("should roll back the void when threaded into a caller transaction that throws", async () => {
+			const { apsId, paymentId } = await arrangeServicePayment();
+
+			await expectAsync(
+				withTransaction(async (client) => {
+					await EmployeePaymentModel.removeServicePayments(
+						apsId,
+						executorFromClient(client)
+					);
+					throw new Error("force rollback");
+				})
+			).toBeRejectedWithError("force rollback");
+
+			const { rows } = await query(
+				"SELECT is_void FROM EmployeePayment WHERE payment_id = $1",
+				[paymentId]
+			);
+			expect(rows[0].is_void).toBe(false);
+		});
+	});
 });
