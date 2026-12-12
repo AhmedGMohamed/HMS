@@ -112,36 +112,38 @@ class InsuranceModel {
 	async createInsuranceCompany(
 		data: CreateInsuranceCompanyDTO
 	): Promise<InsuranceCompany> {
-		await query("BEGIN");
-		try {
-			// Validate pricelist if provided
-			if (data.pricelist_id) {
-				const pricelistCheck = await query(
-					"SELECT pricelist_id FROM PriceList WHERE pricelist_id = $1",
-					[data.pricelist_id]
-				);
-				if (pricelistCheck.rows.length === 0) {
-					throw new Error("Price list not found");
-				}
-			}
+		return withTransaction(async (client) =>
+			this.createInsuranceCompanyTx(data, executorFromClient(client))
+		);
+	}
 
-			const sql = `
+	private async createInsuranceCompanyTx(
+		data: CreateInsuranceCompanyDTO,
+		exec: QueryExecutor
+	): Promise<InsuranceCompany> {
+		// Validate pricelist if provided
+		if (data.pricelist_id) {
+			const pricelistCheck = await exec(
+				"SELECT pricelist_id FROM PriceList WHERE pricelist_id = $1",
+				[data.pricelist_id]
+			);
+			if (pricelistCheck.rows.length === 0) {
+				throw new Error("Price list not found");
+			}
+		}
+
+		const sql = `
                 INSERT INTO InsuranceCompany (name, contact_info, pricelist_id, last_cleared_date)
                 VALUES ($1, $2, $3, CURRENT_DATE)
                 RETURNING *;
             `;
-			const { rows } = await query(sql, [
-				data.name,
-				data.contact_info || null,
-				data.pricelist_id || null
-			]);
+		const { rows } = await exec(sql, [
+			data.name,
+			data.contact_info || null,
+			data.pricelist_id || null
+		]);
 
-			await query("COMMIT");
-			return rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return rows[0];
 	}
 
 	async updateInsuranceCompany(
@@ -206,38 +208,40 @@ class InsuranceModel {
 	}
 
 	async deleteInsuranceCompany(insuranceId: number): Promise<boolean> {
-		await query("BEGIN");
-		try {
-			// Check if there are patients using this insurance
-			const patientCheck = await query(
-				"SELECT COUNT(*) as count FROM Patient WHERE insurance_id = $1",
-				[insuranceId]
+		return withTransaction(async (client) =>
+			this.deleteInsuranceCompanyTx(insuranceId, executorFromClient(client))
+		);
+	}
+
+	private async deleteInsuranceCompanyTx(
+		insuranceId: number,
+		exec: QueryExecutor
+	): Promise<boolean> {
+		// Check if there are patients using this insurance
+		const patientCheck = await exec(
+			"SELECT COUNT(*) as count FROM Patient WHERE insurance_id = $1",
+			[insuranceId]
+		);
+
+		if (parseInt(patientCheck.rows[0].count) > 0) {
+			throw new Error(
+				"Cannot delete insurance company with existing patients"
 			);
-
-			if (parseInt(patientCheck.rows[0].count) > 0) {
-				throw new Error(
-					"Cannot delete insurance company with existing patients"
-				);
-			}
-
-			// Delete insurance payments first
-			await query(
-				"DELETE FROM InsurancePayments WHERE insurance_id = $1",
-				[insuranceId]
-			);
-
-			// Delete insurance company
-			const result = await query(
-				"DELETE FROM InsuranceCompany WHERE insurance_id = $1",
-				[insuranceId]
-			);
-
-			await query("COMMIT");
-			return result.rowCount! > 0;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
+
+		// Delete insurance payments first
+		await exec(
+			"DELETE FROM InsurancePayments WHERE insurance_id = $1",
+			[insuranceId]
+		);
+
+		// Delete insurance company
+		const result = await exec(
+			"DELETE FROM InsuranceCompany WHERE insurance_id = $1",
+			[insuranceId]
+		);
+
+		return result.rowCount! > 0;
 	}
 
 	// Patient Management
@@ -332,27 +336,34 @@ class InsuranceModel {
 	async createInsurancePayment(
 		data: CreateInsurancePaymentDTO
 	): Promise<InsurancePayment> {
-		await query("BEGIN");
-		try {
-			// Validate insurance company exists
-			const insuranceCheck = await query(
-				"SELECT insurance_id FROM InsuranceCompany WHERE insurance_id = $1",
-				[data.insurance_id]
+		return withTransaction(async (client) =>
+			this.createInsurancePaymentTx(data, executorFromClient(client))
+		);
+	}
+
+	private async createInsurancePaymentTx(
+		data: CreateInsurancePaymentDTO,
+		exec: QueryExecutor
+	): Promise<InsurancePayment> {
+		// Validate insurance company exists
+		const insuranceCheck = await exec(
+			"SELECT insurance_id FROM InsuranceCompany WHERE insurance_id = $1",
+			[data.insurance_id]
+		);
+		if (insuranceCheck.rows.length === 0) {
+			throw new Error("Insurance company not found");
+		}
+
+		// Validate date range
+		const paymentFrom = new Date(data.payment_from);
+		const paymentTo = new Date(data.payment_to);
+		if (paymentFrom >= paymentTo) {
+			throw new Error(
+				"Payment from date must be before payment to date"
 			);
-			if (insuranceCheck.rows.length === 0) {
-				throw new Error("Insurance company not found");
-			}
+		}
 
-			// Validate date range
-			const paymentFrom = new Date(data.payment_from);
-			const paymentTo = new Date(data.payment_to);
-			if (paymentFrom >= paymentTo) {
-				throw new Error(
-					"Payment from date must be before payment to date"
-				);
-			}
-
-			const sql = `
+		const sql = `
                 INSERT INTO InsurancePayments (
                     insurance_id, payment_amount, payment_from, payment_to, added_by_user_id
                 )
@@ -360,20 +371,15 @@ class InsuranceModel {
                 RETURNING *;
             `;
 
-			const { rows } = await query(sql, [
-				data.insurance_id,
-				data.payment_amount,
-				paymentFrom,
-				paymentTo,
-				data.added_by_user_id
-			]);
+		const { rows } = await exec(sql, [
+			data.insurance_id,
+			data.payment_amount,
+			paymentFrom,
+			paymentTo,
+			data.added_by_user_id
+		]);
 
-			await query("COMMIT");
-			return rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return rows[0];
 	}
 
 	async deleteInsurancePayment(paymentId: number): Promise<boolean> {
@@ -389,147 +395,158 @@ class InsuranceModel {
 		insuranceId: number,
 		clearDate: string
 	): Promise<InsuranceCompany> {
-		await query("BEGIN");
-		try {
-			// Validate insurance company exists
-			const insuranceCompany = await this.getInsuranceCompanyById(
-				insuranceId
-			);
-			if (!insuranceCompany) {
-				throw new Error("Insurance company not found");
-			}
+		return withTransaction(async (client) =>
+			this.clearInsuranceBalanceTx(insuranceId, clearDate, executorFromClient(client))
+		);
+	}
 
-			// Validate clear date
-			const newClearDate = new Date(clearDate);
-			if (newClearDate > new Date()) {
-				throw new Error("Clear date cannot be in the future");
-			}
+	private async clearInsuranceBalanceTx(
+		insuranceId: number,
+		clearDate: string,
+		exec: QueryExecutor
+	): Promise<InsuranceCompany> {
+		// Validate insurance company exists
+		const insuranceCompany = await this.getInsuranceCompanyById(
+			insuranceId,
+			exec
+		);
+		if (!insuranceCompany) {
+			throw new Error("Insurance company not found");
+		}
 
-			// Update last_cleared_date
-			const sql = `
-                UPDATE InsuranceCompany 
+		// Validate clear date
+		const newClearDate = new Date(clearDate);
+		if (newClearDate > new Date()) {
+			throw new Error("Clear date cannot be in the future");
+		}
+
+		// Update last_cleared_date
+		const sql = `
+                UPDATE InsuranceCompany
                 SET last_cleared_date = $1
                 WHERE insurance_id = $2
                 RETURNING *;
             `;
 
-			const { rows } = await query(sql, [newClearDate, insuranceId]);
+		const { rows } = await exec(sql, [newClearDate, insuranceId]);
 
-			await query("COMMIT");
-			return rows[0];
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return rows[0];
 	}
 
 	// Insurance Report Generation
 	async generateInsuranceReport(
 		filters: InsuranceReportFilters
 	): Promise<InsuranceReportSummary> {
-		await query("BEGIN");
-		try {
-			// Get insurance company details
-			const insuranceCompany = await this.getInsuranceCompanyById(
-				filters.insurance_id
-			);
-			if (!insuranceCompany) {
-				throw new Error("Insurance company not found");
-			}
+		return withTransaction(async (client) =>
+			this.generateInsuranceReportTx(filters, executorFromClient(client))
+		);
+	}
 
-			const startDate = new Date(filters.start_date);
-			const endDate = new Date(filters.end_date);
-
-			// Validate date range
-			if (startDate > endDate) {
-				throw new Error("Start date must be before end date");
-			}
-
-			// Get report items based on filters
-			const reportItems = await this.getInsuranceReportItems(filters);
-
-			// Get cleared payments in the period
-			const clearedPayments = await this.getInsurancePaymentsByPeriod(
-				filters.insurance_id,
-				filters.start_date,
-				filters.end_date
-			);
-
-			// Calculate totals
-			const serviceItems = reportItems.filter(
-				(item) => item.item_type === "service"
-			);
-			const drugItems = reportItems.filter(
-				(item) => item.item_type === "drug"
-			);
-			const supplyItems = reportItems.filter(
-				(item) => item.item_type === "supply"
-			);
-
-			const totalServicesCost = serviceItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-			const totalDrugsCost = drugItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-			const totalSuppliesCost = supplyItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-
-			// Get medical tests total
-			const totalMedicalTestsCost = await this.getMedicalTestsTotalByInsurance(
-				filters.insurance_id,
-				filters.start_date,
-				filters.end_date
-			);
-
-			const totalCost = totalServicesCost + totalDrugsCost + totalSuppliesCost + totalMedicalTestsCost;
-
-			// Get total patient payments for these bills
-			const patientPayments =
-				await this.getPatientPaymentsByInsuranceAndPeriod(
-					filters.insurance_id,
-					filters.start_date,
-					filters.end_date
-				);
-
-			const outstandingAmount = totalCost - patientPayments;
-			const uniquePatients = [
-				...new Set(reportItems.map((item) => item.patient_id))
-			].length;
-
-			await query("COMMIT");
-
-			return {
-				insurance_id: filters.insurance_id,
-				insurance_name: insuranceCompany.name,
-				report_period: {
-					start_date: startDate,
-					end_date: endDate
-				},
-				last_cleared_date: insuranceCompany.last_cleared_date,
-				total_services_cost: totalServicesCost,
-				total_drugs_cost: totalDrugsCost,
-				total_supplies_cost: totalSuppliesCost,
-				total_medical_tests_cost: totalMedicalTestsCost,
-				total_cost: totalCost,
-				total_patient_payments: patientPayments,
-				outstanding_amount: outstandingAmount,
-				patient_count: uniquePatients,
-				items: reportItems,
-				cleared_payments: clearedPayments
-			};
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+	private async generateInsuranceReportTx(
+		filters: InsuranceReportFilters,
+		exec: QueryExecutor
+	): Promise<InsuranceReportSummary> {
+		// Get insurance company details
+		const insuranceCompany = await this.getInsuranceCompanyById(
+			filters.insurance_id,
+			exec
+		);
+		if (!insuranceCompany) {
+			throw new Error("Insurance company not found");
 		}
+
+		const startDate = new Date(filters.start_date);
+		const endDate = new Date(filters.end_date);
+
+		// Validate date range
+		if (startDate > endDate) {
+			throw new Error("Start date must be before end date");
+		}
+
+		// Get report items based on filters
+		const reportItems = await this.getInsuranceReportItems(filters, exec);
+
+		// Get cleared payments in the period
+		const clearedPayments = await this.getInsurancePaymentsByPeriod(
+			filters.insurance_id,
+			filters.start_date,
+			filters.end_date,
+			exec
+		);
+
+		// Calculate totals
+		const serviceItems = reportItems.filter(
+			(item) => item.item_type === "service"
+		);
+		const drugItems = reportItems.filter(
+			(item) => item.item_type === "drug"
+		);
+		const supplyItems = reportItems.filter(
+			(item) => item.item_type === "supply"
+		);
+
+		const totalServicesCost = serviceItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+		const totalDrugsCost = drugItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+		const totalSuppliesCost = supplyItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+
+		// Get medical tests total
+		const totalMedicalTestsCost = await this.getMedicalTestsTotalByInsurance(
+			filters.insurance_id,
+			filters.start_date,
+			filters.end_date,
+			exec
+		);
+
+		const totalCost = totalServicesCost + totalDrugsCost + totalSuppliesCost + totalMedicalTestsCost;
+
+		// Get total patient payments for these bills
+		const patientPayments =
+			await this.getPatientPaymentsByInsuranceAndPeriod(
+				filters.insurance_id,
+				filters.start_date,
+				filters.end_date,
+				exec
+			);
+
+		const outstandingAmount = totalCost - patientPayments;
+		const uniquePatients = [
+			...new Set(reportItems.map((item) => item.patient_id))
+		].length;
+
+
+		return {
+			insurance_id: filters.insurance_id,
+			insurance_name: insuranceCompany.name,
+			report_period: {
+				start_date: startDate,
+				end_date: endDate
+			},
+			last_cleared_date: insuranceCompany.last_cleared_date,
+			total_services_cost: totalServicesCost,
+			total_drugs_cost: totalDrugsCost,
+			total_supplies_cost: totalSuppliesCost,
+			total_medical_tests_cost: totalMedicalTestsCost,
+			total_cost: totalCost,
+			total_patient_payments: patientPayments,
+			outstanding_amount: outstandingAmount,
+			patient_count: uniquePatients,
+			items: reportItems,
+			cleared_payments: clearedPayments
+		};
 	}
 
 	private async getInsuranceReportItems(
-		filters: InsuranceReportFilters
+		filters: InsuranceReportFilters,
+		exec: QueryExecutor = query
 	): Promise<InsuranceReportItem[]> {
 		let sql = `
         SELECT 
@@ -610,7 +627,7 @@ class InsuranceModel {
         ORDER BY p.name, DATE(bd.generated_at) DESC
     `;
 
-		const { rows } = await query(sql, values);
+		const { rows } = await exec(sql, values);
 		return rows.map((row) => ({
 			...row,
 			total_cost: parseFloat(row.total_cost),
@@ -631,7 +648,8 @@ class InsuranceModel {
 	private async getInsurancePaymentsByPeriod(
 		insuranceId: number,
 		startDate: string,
-		endDate: string
+		endDate: string,
+		exec: QueryExecutor = query
 	): Promise<InsurancePayment[]> {
 		const sql = `
             SELECT 
@@ -648,14 +666,15 @@ class InsuranceModel {
             ORDER BY ip.issued_timestamp DESC;
         `;
 
-		const { rows } = await query(sql, [insuranceId, startDate, endDate]);
+		const { rows } = await exec(sql, [insuranceId, startDate, endDate]);
 		return rows;
 	}
 
 	private async getPatientPaymentsByInsuranceAndPeriod(
 		insuranceId: number,
 		startDate: string,
-		endDate: string
+		endDate: string,
+		exec: QueryExecutor = query
 	): Promise<number> {
 		const sql = `
             SELECT COALESCE(SUM(b.paid_amount), 0) as total_payments
@@ -667,14 +686,15 @@ class InsuranceModel {
                 AND b.updated_at <= $3::DATE + '1 day'::INTERVAL;
         `;
 
-		const { rows } = await query(sql, [insuranceId, startDate, endDate]);
+		const { rows } = await exec(sql, [insuranceId, startDate, endDate]);
 		return parseFloat(rows[0].total_payments);
 	}
 
 	private async getMedicalTestsTotalByInsurance(
 		insuranceId: number,
 		startDate: string,
-		endDate: string
+		endDate: string,
+		exec: QueryExecutor = query
 	): Promise<number> {
 		const sql = `
             SELECT COALESCE(SUM(b.medical_tests_amount), 0) as total
@@ -686,7 +706,7 @@ class InsuranceModel {
                 AND b.generated_at <= $3::DATE + '1 day'::INTERVAL;
         `;
 
-		const { rows } = await query(sql, [insuranceId, startDate, endDate]);
+		const { rows } = await exec(sql, [insuranceId, startDate, endDate]);
 		return parseFloat(rows[0].total);
 	}
 
@@ -787,135 +807,142 @@ class InsuranceModel {
 	async generatePatientReport(
 		filters: PatientReportFilters
 	): Promise<PatientReportSummary> {
-		await query("BEGIN");
-		try {
-			// Get insurance company details
-			const insuranceCompany = await this.getInsuranceCompanyById(
-				filters.insurance_id
-			);
-			if (!insuranceCompany) {
-				throw new Error("Insurance company not found");
-			}
+		return withTransaction(async (client) =>
+			this.generatePatientReportTx(filters, executorFromClient(client))
+		);
+	}
 
-			// Get patient details and verify they belong to this insurance
-			const patientSql = `
-			SELECT 
-				p.*,
-				ic.name as insurance_name,
-				ic.last_cleared_date
-			FROM Patient p
-			JOIN InsuranceCompany ic ON p.insurance_id = ic.insurance_id
-			WHERE p.patient_id = $1 AND p.insurance_id = $2;
-		`;
-
-			const patientResult = await query(patientSql, [
-				filters.patient_id,
-				filters.insurance_id
-			]);
-			if (patientResult.rows.length === 0) {
-				throw new Error(
-					"Patient not found or does not belong to this insurance company"
-				);
-			}
-
-			const patient = patientResult.rows[0];
-
-			const startDate = new Date(filters.start_date);
-			const endDate = new Date(filters.end_date);
-
-			// Validate date range
-			if (startDate >= endDate) {
-				throw new Error("Start date must be before end date");
-			}
-
-			// Get patient admissions in the date range
-			const admissionsData = await this.getPatientAdmissionsWithItems(
-				filters
-			);
-
-			// Get report items for this specific patient
-			const reportItems = await this.getPatientReportItems(filters);
-
-			// Calculate totals
-			const serviceItems = reportItems.filter(
-				(item) => item.item_type === "service"
-			);
-			const drugItems = reportItems.filter(
-				(item) => item.item_type === "drug"
-			);
-			const supplyItems = reportItems.filter(
-				(item) => item.item_type === "supply"
-			);
-
-			const totalServicesCost = serviceItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-			const totalDrugsCost = drugItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-			const totalSuppliesCost = supplyItems.reduce(
-				(sum, item) => sum + item.total_cost,
-				0
-			);
-
-			// Get medical tests total for this patient
-			const totalMedicalTestsCost = await this.getMedicalTestsTotalByPatient(
-				filters.patient_id,
-				filters.start_date,
-				filters.end_date
-			);
-
-			const totalCost = totalServicesCost + totalDrugsCost + totalSuppliesCost + totalMedicalTestsCost;
-
-			// Get total patient payments for this patient in the period
-			const patientPayments = await this.getPatientPaymentsByPeriod(
-				filters.patient_id,
-				filters.start_date,
-				filters.end_date
-			);
-
-			const outstandingAmount = totalCost - patientPayments;
-
-			await query("COMMIT");
-
-			return {
-				insurance_id: filters.insurance_id,
-				insurance_name: patient.insurance_name,
-				patient_id: filters.patient_id,
-				patient_name: patient.name,
-				patient_info: {
-					national_id: patient.national_id,
-					gender: patient.gender,
-					phone: patient.phone,
-					insurance_card_id: patient.insurance_card_id,
-					insurance_form_id: patient.insurance_form_id,
-					registration_date: patient.registration_date
-				},
-				report_period: {
-					start_date: filters.start_date,
-					end_date: filters.end_date
-				},
-				last_cleared_date: patient.last_cleared_date,
-				admissions: admissionsData,
-				total_services_cost: totalServicesCost,
-				total_drugs_cost: totalDrugsCost,
-				total_supplies_cost: totalSuppliesCost,
-				total_medical_tests_cost: totalMedicalTestsCost,
-				total_cost: totalCost,
-				total_patient_payments: patientPayments,
-				outstanding_amount: outstandingAmount,
-				items: reportItems
-			};
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+	private async generatePatientReportTx(
+		filters: PatientReportFilters,
+		exec: QueryExecutor
+	): Promise<PatientReportSummary> {
+		// Get insurance company details
+		const insuranceCompany = await this.getInsuranceCompanyById(
+			filters.insurance_id,
+			exec
+		);
+		if (!insuranceCompany) {
+			throw new Error("Insurance company not found");
 		}
+
+		// Get patient details and verify they belong to this insurance
+		const patientSql = `
+		SELECT
+			p.*,
+			ic.name as insurance_name,
+			ic.last_cleared_date
+		FROM Patient p
+		JOIN InsuranceCompany ic ON p.insurance_id = ic.insurance_id
+		WHERE p.patient_id = $1 AND p.insurance_id = $2;
+	`;
+
+		const patientResult = await exec(patientSql, [
+			filters.patient_id,
+			filters.insurance_id
+		]);
+		if (patientResult.rows.length === 0) {
+			throw new Error(
+				"Patient not found or does not belong to this insurance company"
+			);
+		}
+
+		const patient = patientResult.rows[0];
+
+		const startDate = new Date(filters.start_date);
+		const endDate = new Date(filters.end_date);
+
+		// Validate date range
+		if (startDate >= endDate) {
+			throw new Error("Start date must be before end date");
+		}
+
+		// Get patient admissions in the date range
+		const admissionsData = await this.getPatientAdmissionsWithItems(
+			filters,
+			exec
+		);
+
+		// Get report items for this specific patient
+		const reportItems = await this.getPatientReportItems(filters, exec);
+
+		// Calculate totals
+		const serviceItems = reportItems.filter(
+			(item) => item.item_type === "service"
+		);
+		const drugItems = reportItems.filter(
+			(item) => item.item_type === "drug"
+		);
+		const supplyItems = reportItems.filter(
+			(item) => item.item_type === "supply"
+		);
+
+		const totalServicesCost = serviceItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+		const totalDrugsCost = drugItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+		const totalSuppliesCost = supplyItems.reduce(
+			(sum, item) => sum + item.total_cost,
+			0
+		);
+
+		// Get medical tests total for this patient
+		const totalMedicalTestsCost = await this.getMedicalTestsTotalByPatient(
+			filters.patient_id,
+			filters.start_date,
+			filters.end_date,
+			exec
+		);
+
+		const totalCost = totalServicesCost + totalDrugsCost + totalSuppliesCost + totalMedicalTestsCost;
+
+		// Get total patient payments for this patient in the period
+		const patientPayments = await this.getPatientPaymentsByPeriod(
+			filters.patient_id,
+			filters.start_date,
+			filters.end_date,
+			exec
+		);
+
+		const outstandingAmount = totalCost - patientPayments;
+
+
+		return {
+			insurance_id: filters.insurance_id,
+			insurance_name: patient.insurance_name,
+			patient_id: filters.patient_id,
+			patient_name: patient.name,
+			patient_info: {
+				national_id: patient.national_id,
+				gender: patient.gender,
+				phone: patient.phone,
+				insurance_card_id: patient.insurance_card_id,
+				insurance_form_id: patient.insurance_form_id,
+				registration_date: patient.registration_date
+			},
+			report_period: {
+				start_date: filters.start_date,
+				end_date: filters.end_date
+			},
+			last_cleared_date: patient.last_cleared_date,
+			admissions: admissionsData,
+			total_services_cost: totalServicesCost,
+			total_drugs_cost: totalDrugsCost,
+			total_supplies_cost: totalSuppliesCost,
+			total_medical_tests_cost: totalMedicalTestsCost,
+			total_cost: totalCost,
+			total_patient_payments: patientPayments,
+			outstanding_amount: outstandingAmount,
+			items: reportItems
+		};
 	}
 
 	private async getPatientAdmissionsWithItems(
-		filters: PatientReportFilters
+		filters: PatientReportFilters,
+		exec: QueryExecutor = query
 	): Promise<any[]> {
 		const sql = `
 		SELECT 
@@ -942,7 +969,7 @@ class InsuranceModel {
 		ORDER BY ph.admission_time DESC;
 	`;
 
-		const { rows } = await query(sql, [
+		const { rows } = await exec(sql, [
 			filters.patient_id,
 			filters.start_date,
 			filters.end_date
@@ -1007,7 +1034,7 @@ class InsuranceModel {
 				ORDER BY DATE(bd.generated_at) DESC
 			`;
 
-			const itemsResult = await query(itemsSql, itemsQuery);
+			const itemsResult = await exec(itemsSql, itemsQuery);
 			admission.items = itemsResult.rows.map((row) => ({
 				...row,
 				total_cost: parseFloat(row.total_cost),
@@ -1031,7 +1058,8 @@ class InsuranceModel {
 	}
 
 	private async getPatientReportItems(
-		filters: PatientReportFilters
+		filters: PatientReportFilters,
+		exec: QueryExecutor = query
 	): Promise<any[]> {
 		let sql = `
 		SELECT 
@@ -1114,7 +1142,7 @@ class InsuranceModel {
 			ORDER BY DATE(bd.generated_at) DESC
 		`;
 
-		const { rows } = await query(sql, values);
+		const { rows } = await exec(sql, values);
 		return rows.map((row) => ({
 			...row,
 			total_cost: parseFloat(row.total_cost),
@@ -1135,7 +1163,8 @@ class InsuranceModel {
 	private async getPatientPaymentsByPeriod(
 		patientId: number,
 		startDate: string,
-		endDate: string
+		endDate: string,
+		exec: QueryExecutor = query
 	): Promise<number> {
 		const sql = `
 		SELECT COALESCE(SUM(b.paid_amount), 0) as total_payments
@@ -1147,14 +1176,15 @@ class InsuranceModel {
 			AND b.updated_at <= $3::DATE + '1 day'::INTERVAL;
 	`;
 
-		const { rows } = await query(sql, [patientId, startDate, endDate]);
+		const { rows } = await exec(sql, [patientId, startDate, endDate]);
 		return parseFloat(rows[0].total_payments);
 	}
 
 	private async getMedicalTestsTotalByPatient(
 		patientId: number,
 		startDate: string,
-		endDate: string
+		endDate: string,
+		exec: QueryExecutor = query
 	): Promise<number> {
 		const sql = `
 		SELECT COALESCE(SUM(b.medical_tests_amount), 0) as total
@@ -1166,7 +1196,7 @@ class InsuranceModel {
 			AND b.generated_at <= $3::DATE + '1 day'::INTERVAL;
 	`;
 
-		const { rows } = await query(sql, [patientId, startDate, endDate]);
+		const { rows } = await exec(sql, [patientId, startDate, endDate]);
 		return parseFloat(rows[0].total);
 	}
 }
