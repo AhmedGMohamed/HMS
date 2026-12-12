@@ -110,6 +110,52 @@ describe("PatientModel", () => {
 			expect(patient.insurance_card_id).toBe("INS123");
 			expect(patient.guardian_info).toEqual(patientData.guardian_info!);
 		});
+
+		it("should create and admit in one transaction when admit_patient is set", async () => {
+			const patientData: CreatePatientDTO = {
+				name: "Create Admit Patient",
+				national_id: "55500000000001",
+				gender: "female" as const,
+				payment_type: "cash" as const,
+				quick_check: false,
+				created_by_user_id: insertedData.users[0].user_id,
+				admit_patient: true,
+				diagnosis: "Admitted via create",
+				attending_doctors: [insertedData.doctors[0].doctor_id],
+				attending_nurses: [insertedData.employees[2].employee_id]
+			};
+
+			const result = await patientModel.createPatient(patientData);
+
+			expect("patient" in result).toBe(true);
+			if (!("patient" in result)) return;
+			expect(result.admission.diagnosis).toBe("Admitted via create");
+			expect(result.bill.bill_id).toBeGreaterThan(0);
+			const admission = await patientModel.getCurrentAdmission(result.patient.patient_id);
+			expect(admission?.diagnosis).toBe("Admitted via create");
+		});
+
+		it("should roll back the patient insert when the admission fails", async () => {
+			const patientData: CreatePatientDTO = {
+				name: "Create Admit Rollback",
+				national_id: "55500000000002",
+				gender: "male" as const,
+				payment_type: "cash" as const,
+				quick_check: false,
+				created_by_user_id: insertedData.users[0].user_id,
+				admit_patient: true,
+				diagnosis: "Admitted via create",
+				attending_doctors: [999999],
+				attending_nurses: [insertedData.employees[2].employee_id]
+			};
+
+			await expectAsync(patientModel.createPatient(patientData)).toBeRejectedWithError("Doctor not found");
+			const countResult = await query(
+				"SELECT COUNT(*)::int AS count FROM Patient WHERE national_id = $1",
+				["55500000000002"]
+			);
+			expect(countResult.rows[0].count).toBe(0);
+		});
 	});
 
 	describe("updatePatient", () => {

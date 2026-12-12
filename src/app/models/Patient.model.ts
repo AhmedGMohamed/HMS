@@ -165,107 +165,109 @@ export class PatientModel {
 	async createPatient(
 		data: CreatePatientDTO
 	): Promise<Patient | { patient: Patient; admission: any; bill: Bill }> {
-		await query("BEGIN");
-		try {
-			// Validate referring doctor if provided
-			if (data.referring_doctor_id) {
-				const doctorCheck = await query(
-					"SELECT doctor_id FROM Doctor WHERE doctor_id = $1 AND is_active = true",
-					[data.referring_doctor_id]
-				);
-				if (doctorCheck.rows.length === 0) {
-					throw new Error("Doctor not found");
-				}
+		return withTransaction(async (client) =>
+			this.createPatientTx(data, executorFromClient(client))
+		);
+	}
+
+	private async createPatientTx(
+		data: CreatePatientDTO,
+		exec: QueryExecutor
+	): Promise<Patient | { patient: Patient; admission: any; bill: Bill }> {
+		// Validate referring doctor if provided
+		if (data.referring_doctor_id) {
+			const doctorCheck = await exec(
+				"SELECT doctor_id FROM Doctor WHERE doctor_id = $1 AND is_active = true",
+				[data.referring_doctor_id]
+			);
+			if (doctorCheck.rows.length === 0) {
+				throw new Error("Doctor not found");
 			}
+		}
 
-			// Validate insurance company if provided
-			if (data.insurance_id) {
-				const insuranceCheck = await query(
-					"SELECT insurance_id, pricelist_id FROM InsuranceCompany WHERE insurance_id = $1",
-					[data.insurance_id]
-				);
-				if (insuranceCheck.rows.length === 0) {
-					throw new Error("Insurance company not found");
-				}
-				data.pricelist_id = insuranceCheck.rows[0].pricelist_id;
-			} else if (data.payment_type !== "insurance" && !data.pricelist_id) {
-				// Fall back to the system default price list for non-insurance patients
-				const defPl = await query(
-					"SELECT pricelist_id FROM PriceList WHERE is_default = true LIMIT 1"
-				);
-				if (defPl.rows.length > 0) {
-					data.pricelist_id = defPl.rows[0].pricelist_id;
-				}
+		// Validate insurance company if provided
+		if (data.insurance_id) {
+			const insuranceCheck = await exec(
+				"SELECT insurance_id, pricelist_id FROM InsuranceCompany WHERE insurance_id = $1",
+				[data.insurance_id]
+			);
+			if (insuranceCheck.rows.length === 0) {
+				throw new Error("Insurance company not found");
 			}
-
-			const columns = ['name', 'national_id', 'gender', 'phone', 'address', 'payment_type',
-				'insurance_id', 'insurance_card_id', 'insurance_form_id',
-				'guardian_info', 'referring_doctor_id', 'is_active', 'created_by_user_id'];
-			const values = [
-				data.name,
-				data.national_id,
-				data.gender,
-				data.phone || null,
-				data.address || null,
-				data.payment_type,
-				data.insurance_id || null,
-				data.insurance_card_id || null,
-				data.insurance_form_id || null,
-				data.guardian_info ? JSON.stringify(data.guardian_info) : null,
-				data.referring_doctor_id || null,
-				data.is_active || false,
-				data.created_by_user_id];
-			const placeholders = columns.map((_, ind) => `$${ind + 1}`);
-
-			if (data.pricelist_id) {
-				columns.push("pricelist_id")
-				values.push(data.pricelist_id)
-				placeholders.push(`$${placeholders.length + 1}`)
+			data.pricelist_id = insuranceCheck.rows[0].pricelist_id;
+		} else if (data.payment_type !== "insurance" && !data.pricelist_id) {
+			// Fall back to the system default price list for non-insurance patients
+			const defPl = await exec(
+				"SELECT pricelist_id FROM PriceList WHERE is_default = true LIMIT 1"
+			);
+			if (defPl.rows.length > 0) {
+				data.pricelist_id = defPl.rows[0].pricelist_id;
 			}
+		}
 
-			const patientSql = `
+		const columns = ['name', 'national_id', 'gender', 'phone', 'address', 'payment_type',
+			'insurance_id', 'insurance_card_id', 'insurance_form_id',
+			'guardian_info', 'referring_doctor_id', 'is_active', 'created_by_user_id'];
+		const values = [
+			data.name,
+			data.national_id,
+			data.gender,
+			data.phone || null,
+			data.address || null,
+			data.payment_type,
+			data.insurance_id || null,
+			data.insurance_card_id || null,
+			data.insurance_form_id || null,
+			data.guardian_info ? JSON.stringify(data.guardian_info) : null,
+			data.referring_doctor_id || null,
+			data.is_active || false,
+			data.created_by_user_id];
+		const placeholders = columns.map((_, ind) => `$${ind + 1}`);
+
+		if (data.pricelist_id) {
+			columns.push("pricelist_id")
+			values.push(data.pricelist_id)
+			placeholders.push(`$${placeholders.length + 1}`)
+		}
+
+		const patientSql = `
                 INSERT INTO Patient (${columns.join(", ")})
-				VALUES (${placeholders.join(", ")})
+			VALUES (${placeholders.join(", ")})
                 RETURNING *;
             `;
 
-			const patientResult = await query(patientSql, values);
+		const patientResult = await exec(patientSql, values);
 
-			const newPatient = patientResult.rows[0];
+		const newPatient = patientResult.rows[0];
 
-			// If patient should be admitted immediately
-			if (
-				data.admit_patient &&
-				data.attending_doctors &&
-				data.attending_nurses &&
-				data.diagnosis
-			) {
-				const admissionResult = await this.admitPatient(
-					{
-						patient_id: newPatient.patient_id,
-						diagnosis: data.diagnosis,
-						attending_doctors: data.attending_doctors,
-						attending_nurses: data.attending_nurses,
-						pricelist_id: data.pricelist_id,
-						quick_check: data.quick_check || false // Pass quick_check to admission
-					},
-					data.created_by_user_id!
-				);
+		// If patient should be admitted immediately
+		if (
+			data.admit_patient &&
+			data.attending_doctors &&
+			data.attending_nurses &&
+			data.diagnosis
+		) {
+			const admissionResult = await this.admitPatientTx(
+				{
+					patient_id: newPatient.patient_id,
+					diagnosis: data.diagnosis,
+					attending_doctors: data.attending_doctors,
+					attending_nurses: data.attending_nurses,
+					pricelist_id: data.pricelist_id,
+					quick_check: data.quick_check || false // Pass quick_check to admission
+				},
+				data.created_by_user_id!,
+				exec
+			);
 
-				await query("COMMIT");
-				return {
-					patient: newPatient,
-					admission: admissionResult.admission,
-					bill: admissionResult.bill
-				};
-			}
-
-			await query("COMMIT");
-			return newPatient;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+			return {
+				patient: newPatient,
+				admission: admissionResult.admission,
+				bill: admissionResult.bill
+			};
 		}
+
+		return newPatient;
 	}
 
 	async updatePatient(data: UpdatePatientDTO): Promise<Patient | null> {
