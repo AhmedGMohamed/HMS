@@ -16,6 +16,7 @@
  */
 
 import { toMoneyNumber } from "../../utils/billFinancials.js";
+import { resolveSortColumn } from "../../utils/sortColumns.js";
 
 export { toMoneyNumber, roundMoney } from "../../utils/billFinancials.js";
 
@@ -305,9 +306,11 @@ export interface SortQuery {
 }
 
 /**
- * Validates `sort` against a per-endpoint whitelist and returns the safe
- * SQL fragment. Throws `ReportValidationError` for unknown columns so a
- * typo surfaces during development instead of silently defaulting.
+ * Resolves `sort` against a per-endpoint whitelist and returns the safe
+ * SQL fragment. Unknown, absent, or prototype-chain keys (e.g. "toString")
+ * fall back to `defaultKey` instead of throwing — list endpoints degrade
+ * to their default ordering rather than erroring. An unrecognized `dir`
+ * likewise falls back to `defaultDirection`.
  *
  * `defaultDirection` exists because ascending is right for a name and wrong
  * for a money column: the payroll list should open with the largest net, not
@@ -323,22 +326,17 @@ export function parseSort(
 	defaultDirection: SortDirection = "asc"
 ): SortQuery & { sql: string } {
 	const raw = query.sort === undefined || query.sort === "" ? defaultKey : String(query.sort);
-	if (!(raw in allowed)) {
-		throw new ReportValidationError(
-			`sort must be one of ${Object.keys(allowed).join(", ")}`
-		);
-	}
+	const { key, column } = resolveSortColumn(allowed, raw, defaultKey);
 	const rawDir =
 		query.dir === undefined || query.dir === ""
 			? defaultDirection
 			: String(query.dir);
-	if (rawDir !== "asc" && rawDir !== "desc") {
-		throw new ReportValidationError("dir must be asc or desc");
-	}
+	const direction: SortDirection =
+		rawDir === "asc" || rawDir === "desc" ? rawDir : defaultDirection;
 	return {
-		column: raw,
-		direction: rawDir,
-		sql: `${allowed[raw]} ${rawDir.toUpperCase()}`,
+		column: key,
+		direction,
+		sql: `${column} ${direction.toUpperCase()}`,
 	};
 }
 

@@ -155,7 +155,7 @@ describe("ReportsController — patient report", () => {
 		expect(inverted.status).toHaveBeenCalledWith(400);
 	});
 
-	it("rejects an unsupported page size and sort column with 400", async () => {
+	it("rejects an unsupported page size with 400 and falls back to the default sort for a bad sort column", async () => {
 		const pageSize = makeResponse();
 		await ReportsController.listPatients(
 			makeRequest({ ...RANGE, page_size: "5000" }),
@@ -169,8 +169,16 @@ describe("ReportsController — patient report", () => {
 			makeRequest({ ...RANGE, sort: "national_id" }),
 			asResponse(sort)
 		);
-		expect(sort.status).toHaveBeenCalledWith(400);
-		expect(lastPayload(sort).error).toContain("sort must be one of");
+		expect(sort.status).toHaveBeenCalledWith(200);
+		expect(lastPayload(sort).error).toBeUndefined();
+
+		const prototypeSort = makeResponse();
+		await ReportsController.listPatients(
+			makeRequest({ ...RANGE, sort: "toString" }),
+			asResponse(prototypeSort)
+		);
+		expect(prototypeSort.status).toHaveBeenCalledWith(200);
+		expect(lastPayload(prototypeSort).error).toBeUndefined();
 	});
 
 	it("rejects an unknown payment type with 400", async () => {

@@ -1,4 +1,5 @@
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import {
 	Service,
 	ServicePrice,
@@ -74,7 +75,11 @@ export class ServiceModel {
 		options: ServiceListOptions = {}
 	): Promise<{ rows: ServiceWithDetails[]; total: number }> {
 		const { where, params } = buildServiceWhere(options);
-		const sortColumn = SERVICE_SORT_COLUMNS[options.sort ?? "name"];
+		const { column: sortColumn } = resolveSortColumn(
+			SERVICE_SORT_COLUMNS,
+			options.sort,
+			"name"
+		);
 		const dir = options.dir === "desc" ? "DESC" : "ASC";
 
 		const dataParams = [...params];

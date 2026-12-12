@@ -1,5 +1,6 @@
 // src/app/models/Employee.model.ts
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import { Employee, CreateEmployeeDTO } from "../utils/types/employees.js";
 
 export interface EmployeeListOptions {
@@ -83,7 +84,11 @@ export default class EmployeeModel {
 		options: EmployeeListOptions = {}
 	): Promise<{ rows: Employee[]; total: number }> {
 		const { where, params } = buildEmployeeWhere(options);
-		const sortColumn = EMPLOYEE_SORT_COLUMNS[options.sort ?? "name"];
+		const { column: sortColumn } = resolveSortColumn(
+			EMPLOYEE_SORT_COLUMNS,
+			options.sort,
+			"name"
+		);
 		const dir = options.dir === "desc" ? "DESC" : "ASC";
 
 		const dataParams = [...params];

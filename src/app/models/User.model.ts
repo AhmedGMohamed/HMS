@@ -1,5 +1,6 @@
 // src/app/models/User.model.ts
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import bcrypt from "bcryptjs";
 import {
 	User,
@@ -305,9 +306,11 @@ export class UserModel {
 
 			const whereSql = `WHERE ${where.join(" AND ")}`;
 
-			const orderColumn =
-				UserModel.SORTABLE_COLUMNS[(pagination?.sort ?? "").trim()] ??
-				UserModel.SORTABLE_COLUMNS.username;
+			const { column: orderColumn } = resolveSortColumn(
+				UserModel.SORTABLE_COLUMNS,
+				pagination?.sort,
+				"username"
+			);
 			const orderDir =
 				(pagination?.order ?? "").toLowerCase() === "desc"
 					? "DESC"

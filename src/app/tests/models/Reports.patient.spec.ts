@@ -405,10 +405,17 @@ describe("Reports — patient report", () => {
 			]);
 		});
 
-		it("rejects an unknown sort column instead of interpolating it", () => {
-			expect(() =>
+		it("falls back to the default sort column for an unknown sort instead of interpolating it", () => {
+			expect(
 				parseSort({ sort: "p.name; DROP TABLE Bill" }, { name: "p.name" }, "name")
-			).toThrowError(/sort must be one of name/);
+			).toEqual({ column: "name", direction: "asc", sql: "p.name ASC" });
+			expect(
+				parseSort({ sort: "toString" }, { name: "p.name" }, "name").column
+			).toBe("name");
+			expect(
+				parseSort({ sort: "name", dir: "sideways" }, { name: "p.name" }, "name")
+					.direction
+			).toBe("asc");
 		});
 	});
 

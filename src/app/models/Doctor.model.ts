@@ -1,5 +1,6 @@
 // src/app/models/Doctor.model.ts
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import { Doctor, CreateDoctorDTO, Employee } from "../utils/types/employees.js";
 
 export interface DoctorListOptions {
@@ -68,7 +69,11 @@ export default class DoctorModel {
 		options: DoctorListOptions = {}
 	): Promise<{ rows: Doctor[]; total: number }> {
 		const { where, params } = buildDoctorWhere(options);
-		const sortColumn = DOCTOR_SORT_COLUMNS[options.sort ?? "name"];
+		const { column: sortColumn } = resolveSortColumn(
+			DOCTOR_SORT_COLUMNS,
+			options.sort,
+			"name"
+		);
 		const dir = options.dir === "desc" ? "DESC" : "ASC";
 
 		const dataParams = [...params];

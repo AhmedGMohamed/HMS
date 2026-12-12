@@ -1,4 +1,5 @@
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import {
 	Patient,
 	CreatePatientDTO,
@@ -77,10 +78,11 @@ export class PatientModel {
 		const limit = Math.max(1, Math.min(pagination?.limit ?? 25, 100))
 		const q = pagination?.q?.trim()
 
-		const sortKey = pagination?.sort?.trim() ?? ""
-		const orderColumn =
-			PatientModel.SORTABLE_COLUMNS[sortKey] ??
-			PatientModel.SORTABLE_COLUMNS.name
+		const { column: orderColumn } = resolveSortColumn(
+			PatientModel.SORTABLE_COLUMNS,
+			pagination?.sort,
+			"name"
+		);
 		const orderDir =
 			pagination?.order?.toLowerCase() === "desc" ? "DESC" : "ASC"
 		// NULLS LAST keeps rows with null insurance/national_id grouped at the

@@ -1,4 +1,4 @@
-import EmployeeModel from "../../models/Employee.model.js";
+import EmployeeModel, { EmployeeListOptions } from "../../models/Employee.model.js";
 import pool from "../../models/database/connection.js";
 import { Employee, CreateEmployeeDTO } from "../../utils/types/employees.js";
 
@@ -74,6 +74,30 @@ describe("EmployeeModel", () => {
 			25,
 			25
 		]);
+	});
+
+	it("should fall back to the default sort for unknown and prototype sort keys", async () => {
+		mockPoolQuery.and.callFake((sql: string) =>
+			Promise.resolve({
+				rows: sql.includes("COUNT(*)") ? [{ total: 0 }] : []
+			})
+		);
+
+		await EmployeeModel.getAllEmployees({
+			sort: "bogus" as EmployeeListOptions["sort"]
+		});
+		let sql = mockPoolQuery.calls.argsFor(0)[0] as string;
+		expect(sql).toContain("ORDER BY name ASC");
+		expect(sql).not.toContain("undefined");
+
+		mockPoolQuery.calls.reset();
+		await EmployeeModel.getAllEmployees({
+			sort: "toString" as EmployeeListOptions["sort"]
+		});
+		sql = mockPoolQuery.calls.argsFor(0)[0] as string;
+		expect(sql).toContain("ORDER BY name ASC");
+		expect(sql).not.toContain("toString");
+		expect(sql).not.toContain("undefined");
 	});
 
 	it("should get employee by ID", async () => {

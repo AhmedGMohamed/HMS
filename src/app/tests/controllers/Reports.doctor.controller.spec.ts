@@ -147,7 +147,7 @@ describe("ReportsController — doctor report", () => {
 		expect(onePayload.data[0].doctor_id).toBe(data.doctors[1].doctor_id);
 	});
 
-	it("rejects an unknown relationship, page size or sort with 400", async () => {
+	it("rejects an unknown relationship or page size with 400 and falls back to the default sort for a bad sort column", async () => {
 		const relationship = makeResponse();
 		await ReportsController.listDoctors(
 			makeRequest({ ...RANGE, relationship: "haunted" }),
@@ -169,8 +169,16 @@ describe("ReportsController — doctor report", () => {
 			makeRequest({ ...RANGE, sort: "national_id" }),
 			asResponse(sort)
 		);
-		expect(sort.status).toHaveBeenCalledWith(400);
-		expect(lastPayload(sort).error).toContain("sort must be one of");
+		expect(sort.status).toHaveBeenCalledWith(200);
+		expect(lastPayload(sort).error).toBeUndefined();
+
+		const prototypeSort = makeResponse();
+		await ReportsController.listDoctors(
+			makeRequest({ ...RANGE, sort: "toString" }),
+			asResponse(prototypeSort)
+		);
+		expect(prototypeSort.status).toHaveBeenCalledWith(200);
+		expect(lastPayload(prototypeSort).error).toBeUndefined();
 	});
 
 	it("rejects a missing date range with 400", async () => {

@@ -414,14 +414,14 @@ describe("Reports — doctor report", () => {
 			expect(byBilled.data[0].doctor_id).toBe(fixture.referring);
 		});
 
-		it("rejects an unknown sort column instead of interpolating it", () => {
-			expect(() =>
-				parseSort(
-					{ sort: "drop table" },
-					DOCTOR_SORT_COLUMNS,
-					"name"
-				)
-			).toThrowError(ReportValidationError);
+		it("falls back to the default sort column for an unknown sort instead of interpolating it", () => {
+			const fallenBack = parseSort(
+				{ sort: "drop table" },
+				DOCTOR_SORT_COLUMNS,
+				"name"
+			);
+			expect(fallenBack.column).toBe("name");
+			expect(fallenBack.sql).toBe(`${DOCTOR_SORT_COLUMNS.name} ASC`);
 		});
 
 		it("includes a stay that started late on the end date", async () => {

@@ -1,5 +1,6 @@
 // src/app/models/EmployeePayment.model.ts
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import {
 	EmployeePayment,
 	CreateEmployeePaymentDTO,
@@ -139,8 +140,11 @@ export default class EmployeePaymentModel {
 		options: PendingGroupListOptions = {}
 	): Promise<{ rows: PendingPaymentGroupRow[]; total: number }> {
 		const { where, params } = buildPendingWhere(options);
-		const sortColumn =
-			PENDING_GROUP_SORT_COLUMNS[options.sort ?? "oldest"];
+		const { column: sortColumn } = resolveSortColumn(
+			PENDING_GROUP_SORT_COLUMNS,
+			options.sort,
+			"oldest"
+		);
 		const dir = options.dir === "desc" ? "DESC" : "ASC";
 
 		const dataParams = [...params];

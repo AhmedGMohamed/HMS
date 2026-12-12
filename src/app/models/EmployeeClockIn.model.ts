@@ -1,5 +1,6 @@
 // src/app/models/EmployeeClockIn.model.ts
 import { query } from "./database/connection.js";
+import { resolveSortColumn } from "../utils/sortColumns.js";
 import {
 	EmployeeClockIn,
 	CreateEmployeeClockInDTO,
@@ -116,8 +117,11 @@ export default class EmployeeClockInModel {
 		options: ClockInListOptions = {}
 	): Promise<{ rows: EmployeeClockIn[]; total: number }> {
 		const { where, params } = buildClockInWhere(options);
-		const sortColumn =
-			CLOCK_IN_SORT_COLUMNS[options.sort ?? "clockIn"];
+		const { column: sortColumn } = resolveSortColumn(
+			CLOCK_IN_SORT_COLUMNS,
+			options.sort,
+			"clockIn"
+		);
 		const dir = options.dir === "asc" ? "ASC" : "DESC";
 
 		const dataParams = [...params];
@@ -194,8 +198,12 @@ export default class EmployeeClockInModel {
 
 		const where = `WHERE ${clauses.join(" AND ")}`;
 
-		const sortKey = options.sort ?? "clockIn";
-		const sortColumn = CLOCKED_IN_SORT_COLUMNS[sortKey];
+		// Effective key (fallback applied) drives the duration inversion below.
+		const { key: sortKey, column: sortColumn } = resolveSortColumn(
+			CLOCKED_IN_SORT_COLUMNS,
+			options.sort,
+			"clockIn"
+		);
 		const requested = options.dir === "desc" ? "DESC" : "ASC";
 		// Longer shift = older clock_in → invert the direction for
 		// `duration` so "asc" still means "shortest first".
