@@ -1,6 +1,6 @@
 // src/app/cron/patientAutoRenewalCron.ts
 import { CronJob } from "cron";
-import { query } from "../models/database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "../models/database/connection.js";
 import PatientModel from "../models/Patient.model.js";
 import { CreateEmployeePaymentDTO, PaymentPatientAssociation } from "../utils/types/employees.js";
 import EmployeePaymentModel from "../models/EmployeePayment.model.js";
@@ -126,9 +126,17 @@ export class PatientAutoRenewalCron {
 		}
 	}
 
-	private async renewService(serviceInfo: any): Promise<void> {
+	private async renewService(serviceInfo: any) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.renewServiceTx(serviceInfo, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in renewServiceTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async renewServiceTx(serviceInfo: any, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Add new bill detail for the renewed service
 			const billDetailSql = `
@@ -139,7 +147,7 @@ export class PatientAutoRenewalCron {
                 RETURNING *;
             `;
 
-			await query(billDetailSql, [
+			await exec(billDetailSql, [
 				serviceInfo.bill_id,
 				serviceInfo.active_service_id,
 				serviceInfo.service_id,
@@ -148,7 +156,7 @@ export class PatientAutoRenewalCron {
 			]);
 
 			// Update bill total
-			await query(
+			await exec(
 				`UPDATE Bill 
                  SET total_amount = (
                      SELECT COALESCE(SUM(quantity * unit_price), 0)
@@ -161,15 +169,15 @@ export class PatientAutoRenewalCron {
 			);
 
 			// Handle service drugs if any
-			await this.addServiceDrugsForRenewal(
+			await this.addServiceDrugsForRenewalTx(
 				serviceInfo.patient_id,
 				serviceInfo.service_id,
 				serviceInfo.bill_id,
 				serviceInfo.number_of_periods
-			);
+			, exec);
 
 			// Update last_renewed = effective_last + number_of_periods * interval_period
-			await query(
+			await exec(
 				`UPDATE ActivePatientService 
                  SET last_renewed = $1::TIMESTAMP + ($2::INTEGER * $3::INTERVAL)
                  WHERE active_service_id = $4`,
@@ -183,9 +191,9 @@ export class PatientAutoRenewalCron {
 
 			// Create Doctor Service Payment for Renewal
 			// We need to fetch the current admission details to get the doctor assignments
-			const currentAdmission = await PatientModel.getCurrentAdmission(serviceInfo.patient_id);
+			const currentAdmission = await PatientModel.getCurrentAdmission(serviceInfo.patient_id, exec);
 			if (currentAdmission) {
-				const doctors = await query(`
+				const doctors = await exec(`
                     SELECT d.doctor_id, d.doctor_type, e.extra_payment_type, e.percentage_scope, dsp.price
                     FROM PatientDoctor pd
                     JOIN Doctor d ON pd.doctor_id = d.doctor_id
@@ -225,25 +233,23 @@ export class PatientAutoRenewalCron {
 						await EmployeePaymentModel.createPaymentWithPatients(
 							payment,
 							associations
-						);
+						, exec);
 					}
 				}
 			}
 
-			await query("COMMIT");
 
 			console.log(
 				`Renewed service ${serviceInfo.service_name} for patient ${serviceInfo.patient_id}`
 			);
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error renewing service ${serviceInfo.service_id} for patient ${serviceInfo.patient_id}:`,
 				error
 			);
+			throw error;
 		}
 	}
-
 	private async processDrugAdministrations(): Promise<void> {
 		try {
 			console.log("Processing drug administrations...");
@@ -299,12 +305,20 @@ export class PatientAutoRenewalCron {
 		}
 	}
 
-	private async administerDrug(drugUsage: any): Promise<void> {
+	private async administerDrug(drugUsage: any) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.administerDrugTx(drugUsage, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in administerDrugTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async administerDrugTx(drugUsage: any, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Update last administered time and reduce remaining quantity by 1
-			await query(
+			await exec(
 				`UPDATE DrugUsage 
                  SET last_administered = CURRENT_TIMESTAMP,
                      remaining_quantity = remaining_quantity - 1
@@ -316,16 +330,14 @@ export class PatientAutoRenewalCron {
 				`Administered ${drugUsage.drug_name} to patient ${drugUsage.patient_name}`
 			);
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error administering drug ${drugUsage.drug_name} to patient ${drugUsage.patient_id}:`,
 				error
 			);
+			throw error;
 		}
 	}
-
 	private async checkDrugReplenishment(): Promise<void> {
 		try {
 			// Get drugs that need replenishment (remaining quantity <= 0 and patient still active)
@@ -376,12 +388,20 @@ export class PatientAutoRenewalCron {
 		}
 	}
 
-	private async replenishDrug(drugInfo: any): Promise<void> {
+	private async replenishDrug(drugInfo: any) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.replenishDrugTx(drugInfo, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in replenishDrugTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async replenishDrugTx(drugInfo: any, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Get system user ID
-			const systemUserId = await this.getSystemUserId();
+			const systemUserId = await this.getSystemUserId(exec);
 			if (!systemUserId) {
 				throw new Error("System user not found");
 			}
@@ -395,7 +415,7 @@ export class PatientAutoRenewalCron {
         	    WHERE ds.drug_id = $1 AND ds.quantity > 0 AND pl.is_default = true
         	    ORDER BY ds.expiry_date ASC;
         	`;
-			const shipmentsResult = await query(availableShipmentsSql, [
+			const shipmentsResult = await exec(availableShipmentsSql, [
 				drugInfo.drug_id
 			]);
 
@@ -403,7 +423,6 @@ export class PatientAutoRenewalCron {
 				console.warn(
 					`No available shipments for drug ${drugInfo.drug_name} - patient ${drugInfo.patient_id}`
 				);
-				await query("ROLLBACK");
 				return;
 			}
 
@@ -424,7 +443,7 @@ export class PatientAutoRenewalCron {
             	    ) VALUES ($1, 'patient', $2, $3, $4, $5)
             	    RETURNING transaction_id;
 				`;
-				const transactionResult = await query(transactionSql, [
+				const transactionResult = await exec(transactionSql, [
 					shipment.shipment_id,
 					quantityToDispense,
 					shipment.price,
@@ -433,17 +452,17 @@ export class PatientAutoRenewalCron {
 				]);
 
 				// Update shipment quantity
-				await query(
+				await exec(
 					"UPDATE DrugShipment SET quantity = quantity - $1 WHERE shipment_id = $2",
 					[quantityToDispense, shipment.shipment_id]
 				);
 
 				const currentAdmission = await PatientModel.getCurrentAdmission(
 					drugInfo.patient_id
-				);
+				, exec);
 
 				// Create new drug usage record
-				await query(
+				await exec(
 					`INSERT INTO DrugUsage (
 						patient_id, drug_id, transaction_id, patient_history_id, remaining_quantity, last_administered
 					) VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
@@ -457,7 +476,7 @@ export class PatientAutoRenewalCron {
 				);
 
 				// Add to bill details
-				await query(
+				await exec(
 					`INSERT INTO BillDetail (
                 	    bill_id, drug_shipment_id, quantity, unit_price, 
                 	    charge_type, sale_type, generated_at
@@ -480,7 +499,7 @@ export class PatientAutoRenewalCron {
 			}
 
 			// Update bill total
-			await query(
+			await exec(
 				`UPDATE Bill 
             	 SET total_amount = (
             	     SELECT COALESCE(SUM(quantity * unit_price), 0)
@@ -498,24 +517,35 @@ export class PatientAutoRenewalCron {
 				}`
 			);
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error replenishing drug ${drugInfo.drug_name} for patient ${drugInfo.patient_id}:`,
 				error
 			);
+			throw error;
 		}
 	}
-
 	private async addServiceDrugsForRenewal(
 		patientId: number,
 		serviceId: number,
 		billId: number,
 		number_of_periods: number = 1
-	): Promise<void> {
+	) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.addServiceDrugsForRenewalTx(patientId, serviceId, billId, number_of_periods, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in addServiceDrugsForRenewalTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async addServiceDrugsForRenewalTx(
+		patientId: number,
+		serviceId: number,
+		billId: number,
+		number_of_periods: number = 1
+	, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Get drugs associated with this service
 			const serviceDrugsSql = `
@@ -524,43 +554,55 @@ export class PatientAutoRenewalCron {
                 JOIN DrugCard dc ON sd.drug_id = dc.drug_id
                 WHERE sd.service_id = $1;
             `;
-			const serviceDrugsResult = await query(serviceDrugsSql, [
+			const serviceDrugsResult = await exec(serviceDrugsSql, [
 				serviceId
 			]);
 
 			const currentAdmission = await PatientModel.getCurrentAdmission(
 				patientId
-			);
+			, exec);
 
 			for (const drugInfo of serviceDrugsResult.rows) {
-				await this.dispenseDrugForService(
+				await this.dispenseDrugForServiceTx(
 					patientId,
 					drugInfo.drug_id,
 					drugInfo.sale_quantity * number_of_periods,
 					currentAdmission!.patient_history_id,
 					billId
-				);
+				, exec);
 			}
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error adding service drugs for renewal - Service ${serviceId}, Patient ${patientId}:`,
 				error
 			);
+			throw error;
 		}
 	}
-
 	private async dispenseDrugForService(
 		patientId: number,
 		drugId: number,
 		quantity: number,
 		patient_history_id: number,
 		billId: number
-	): Promise<void> {
+	) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.dispenseDrugForServiceTx(patientId, drugId, quantity, patient_history_id, billId, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in dispenseDrugForServiceTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async dispenseDrugForServiceTx(
+		patientId: number,
+		drugId: number,
+		quantity: number,
+		patient_history_id: number,
+		billId: number
+	, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Check if there is available drug usage for that drug
 			const availableDrugUsagesSql = `
@@ -570,7 +612,7 @@ export class PatientAutoRenewalCron {
 				AND du.remaining_quantity > 0
 				ORDER BY du.last_administered ASC;
 			`;
-			const availableDrugUsagesResult = await query(
+			const availableDrugUsagesResult = await exec(
 				availableDrugUsagesSql,
 				[patientId, drugId]
 			);
@@ -579,7 +621,7 @@ export class PatientAutoRenewalCron {
 			if (availableDrugUsagesResult.rows.length !== 0) return;
 
 			// Get system user ID
-			const systemUserId = await this.getSystemUserId();
+			const systemUserId = await this.getSystemUserId(exec);
 			// Get available shipments (FIFO - First to expire, first out)
 			const availableShipmentsSql = `
                 SELECT ds.*, sp.price
@@ -589,7 +631,7 @@ export class PatientAutoRenewalCron {
                 WHERE ds.drug_id = $1 AND ds.quantity > 0 AND pl.is_default = true
                 ORDER BY ds.expiry_date ASC;
             `;
-			const shipmentsResult = await query(availableShipmentsSql, [
+			const shipmentsResult = await exec(availableShipmentsSql, [
 				drugId
 			]);
 
@@ -615,7 +657,7 @@ export class PatientAutoRenewalCron {
                     ) VALUES ($1, 'patient', $2, $3, $4, $5)
                     RETURNING transaction_id;
                 `;
-				const transactionResult = await query(transactionSql, [
+				const transactionResult = await exec(transactionSql, [
 					shipment.shipment_id,
 					quantityToTake,
 					shipment.price,
@@ -624,13 +666,13 @@ export class PatientAutoRenewalCron {
 				]);
 
 				// Update shipment quantity
-				await query(
+				await exec(
 					"UPDATE DrugShipment SET quantity = quantity - $1 WHERE shipment_id = $2",
 					[quantityToTake, shipment.shipment_id]
 				);
 
 				// Create drug usage record
-				await query(
+				await exec(
 					`INSERT INTO DrugUsage (
                         patient_id, drug_id, transaction_id, patient_history_id, remaining_quantity
                     ) VALUES ($1, $2, $3, $4, $5)`,
@@ -644,7 +686,7 @@ export class PatientAutoRenewalCron {
 				);
 
 				// Add to bill details
-				await query(
+				await exec(
 					`INSERT INTO BillDetail (
                         bill_id, drug_shipment_id, quantity, unit_price, 
                         charge_type, sale_type, generated_at
@@ -666,24 +708,22 @@ export class PatientAutoRenewalCron {
 				);
 			}
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error dispensing drug ${drugId} for service renewal:`,
 				error
 			);
+			throw error;
 		}
 	}
-
-	private async getSystemUserId(): Promise<number> {
+	private async getSystemUserId(exec: QueryExecutor = query): Promise<number> {
 		//get system user ID
 		const userSql = `
 				SELECT user_id
 				FROM "User"
 				WHERE username = 'system';
 			`;
-		const userResult = await query(userSql);
+		const userResult = await exec(userSql);
 		const systemUserId = userResult.rows[0].user_id;
 
 		return systemUserId;
@@ -745,12 +785,20 @@ export class PatientAutoRenewalCron {
 		}
 	}
 
-	private async administerMedicalSupply(supplyUsage: any): Promise<void> {
+	private async administerMedicalSupply(supplyUsage: any) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.administerMedicalSupplyTx(supplyUsage, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in administerMedicalSupplyTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async administerMedicalSupplyTx(supplyUsage: any, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Update last administered time and reduce remaining quantity by 1
-			await query(
+			await exec(
 				`UPDATE MedicalSupplyUsage 
                  SET last_administered = CURRENT_TIMESTAMP,
                      remaining_quantity = remaining_quantity - 1
@@ -762,16 +810,14 @@ export class PatientAutoRenewalCron {
 				`Administered ${supplyUsage.supply_name} to patient ${supplyUsage.patient_name}`
 			);
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error administering medical supply ${supplyUsage.supply_name} to patient ${supplyUsage.patient_id}:`,
 				error
 			);
+			throw error;
 		}
 	}
-
 	private async checkMedicalSupplyReplenishment(): Promise<void> {
 		try {
 			// Get medical supplies that need replenishment (remaining quantity <= 0 and patient still active)
@@ -822,12 +868,20 @@ export class PatientAutoRenewalCron {
 		}
 	}
 
-	private async replenishMedicalSupply(supplyInfo: any): Promise<void> {
+	private async replenishMedicalSupply(supplyInfo: any) : Promise<void> {
 		try {
-			await query("BEGIN");
+			return await withTransaction(async (client) =>
+				this.replenishMedicalSupplyTx(supplyInfo, executorFromClient(client))
+			);
+		} catch {
+			// Error already logged in replenishMedicalSupplyTx; swallow to preserve pre-migration behavior
+		}
+	}
+	private async replenishMedicalSupplyTx(supplyInfo: any, exec: QueryExecutor) : Promise<void> {
+		try {
 
 			// Get system user ID
-			const systemUserId = await this.getSystemUserId();
+			const systemUserId = await this.getSystemUserId(exec);
 			if (!systemUserId) {
 				throw new Error("System user not found");
 			}
@@ -841,7 +895,7 @@ export class PatientAutoRenewalCron {
         	    WHERE mss.supply_id = $1 AND mss.quantity > 0 AND pl.is_default = true
         	    ORDER BY mss.expiry_date ASC NULLS LAST;
         	`;
-			const shipmentsResult = await query(availableShipmentsSql, [
+			const shipmentsResult = await exec(availableShipmentsSql, [
 				supplyInfo.supply_id
 			]);
 
@@ -849,7 +903,6 @@ export class PatientAutoRenewalCron {
 				console.warn(
 					`No available shipments for medical supply ${supplyInfo.supply_name} - patient ${supplyInfo.patient_id}`
 				);
-				await query("ROLLBACK");
 				return;
 			}
 
@@ -870,7 +923,7 @@ export class PatientAutoRenewalCron {
             	    ) VALUES ($1, 'patient', $2, $3, $4)
             	    RETURNING transaction_id;
 				`;
-				const transactionResult = await query(transactionSql, [
+				const transactionResult = await exec(transactionSql, [
 					shipment.shipment_id,
 					quantityToDispense,
 					shipment.price,
@@ -878,17 +931,17 @@ export class PatientAutoRenewalCron {
 				]);
 
 				// Update shipment quantity
-				await query(
+				await exec(
 					"UPDATE MedicalSupplyShipment SET quantity = quantity - $1 WHERE shipment_id = $2",
 					[quantityToDispense, shipment.shipment_id]
 				);
 
 				const currentAdmission = await PatientModel.getCurrentAdmission(
 					supplyInfo.patient_id
-				);
+				, exec);
 
 				// Create new medical supply usage record
-				await query(
+				await exec(
 					`INSERT INTO MedicalSupplyUsage (
 						patient_id, supply_id, transaction_id, patient_history_id, remaining_quantity, last_administered
 					) VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
@@ -902,7 +955,7 @@ export class PatientAutoRenewalCron {
 				);
 
 				// Add to bill details
-				await query(
+				await exec(
 					`INSERT INTO BillDetail (
                 	    bill_id, medical_supply_shipment_id, quantity, unit_price, 
                 	    charge_type, sale_type, generated_at
@@ -925,7 +978,7 @@ export class PatientAutoRenewalCron {
 			}
 
 			// Update bill total
-			await query(
+			await exec(
 				`UPDATE Bill 
             	 SET total_amount = (
             	     SELECT COALESCE(SUM(quantity * unit_price), 0)
@@ -943,15 +996,15 @@ export class PatientAutoRenewalCron {
 				}`
 			);
 
-			await query("COMMIT");
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error(
 				`Error replenishing medical supply ${supplyInfo.supply_name} for patient ${supplyInfo.patient_id}:`,
 				error
 			);
+			throw error;
 		}
 	}
+
 }
 
 export default new PatientAutoRenewalCron();
