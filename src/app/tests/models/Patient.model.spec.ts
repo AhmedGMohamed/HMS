@@ -596,6 +596,267 @@ describe("PatientModel", () => {
 		});
 	});
 
+	describe("addDrugToPatientBill", () => {
+		it("should add a bill detail for an admitted patient", async () => {
+			const seeded = insertedData.patients[1];
+			const admitted = await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug bill admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+
+			await patientModel.addDrugToPatientBill(seeded.patient_id, shipmentId, 2, 50);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_id = $1 AND drug_shipment_id = $2 AND quantity = 2",
+				[admitted.admission.bill_id, shipmentId]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject for a patient that is not admitted without leaking a transaction", async () => {
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+
+			await expectAsync(
+				patientModel.addDrugToPatientBill(999999, shipmentId, 1, 10)
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeDrugFromPatient", () => {
+		it("should remove the usage and transaction and restore shipment quantity", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			// drugUsages[2] belongs to patients[1]
+			const usage = insertedData.drugUsages[2];
+			const before = await query(
+				"SELECT ds.quantity AS shipment_qty, dt.quantity AS transaction_qty, dt.shipment_id FROM DrugUsage du JOIN DrugTransaction dt ON du.transaction_id = dt.transaction_id JOIN DrugShipment ds ON dt.shipment_id = ds.shipment_id WHERE du.usage_id = $1",
+				[usage.usage_id]
+			);
+			expect(before.rows.length).toBe(1);
+
+			await patientModel.removeDrugFromPatient(seeded.patient_id, usage.usage_id);
+
+			const usageCount = await query(
+				"SELECT COUNT(*)::int AS c FROM DrugUsage WHERE usage_id = $1",
+				[usage.usage_id]
+			);
+			expect(usageCount.rows[0].c).toBe(0);
+
+			const txCount = await query(
+				"SELECT COUNT(*)::int AS c FROM DrugTransaction WHERE transaction_id = $1",
+				[usage.transaction_id]
+			);
+			expect(txCount.rows[0].c).toBe(0);
+
+			const after = await query("SELECT quantity FROM DrugShipment WHERE shipment_id = $1", [
+				before.rows[0].shipment_id
+			]);
+			expect(Number(after.rows[0].quantity)).toBe(
+				Number(before.rows[0].shipment_qty) + Number(before.rows[0].transaction_qty)
+			);
+		});
+
+		it("should reject an unknown usage without leaking a transaction", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Drug remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+
+			await expectAsync(
+				patientModel.removeDrugFromPatient(seeded.patient_id, 999999123)
+			).toBeRejectedWithError("Drug usage not found");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("addMedicalSupplyToPatient", () => {
+		it("should decrement shipment, create usage/transaction/bill detail", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			const result = await patientModel.addMedicalSupplyToPatient(
+				seeded.patient_id,
+				shipment.supply_id,
+				shipment.shipment_id,
+				2,
+				30,
+				insertedData.users[0].user_id
+			);
+
+			expect(result.usage_id).toBeGreaterThan(0);
+			expect(result.bill_detail_id).toBeGreaterThan(0);
+			expect(result.transaction_id).toBeGreaterThan(0);
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity) - 2);
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_detail_id = $1",
+				[result.bill_detail_id]
+			);
+			expect(rows[0].c).toBe(1);
+		});
+
+		it("should reject an unknown supply without changing shipment quantity", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply add admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			await expectAsync(
+				patientModel.addMedicalSupplyToPatient(
+					seeded.patient_id,
+					999999,
+					shipment.shipment_id,
+					1,
+					10,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Medical supply not found");
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity));
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
+	describe("removeMedicalSupplyFromPatient", () => {
+		it("should reverse an added supply: usage, transaction and bill detail removed, quantity restored", async () => {
+			const seeded = insertedData.patients[1];
+			await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Supply remove admission",
+					attending_doctors: [insertedData.doctors[0].doctor_id],
+					attending_nurses: [insertedData.employees[2].employee_id]
+				},
+				insertedData.users[0].user_id
+			);
+			const shipment = insertedData.medicalSupplyShipments[0];
+			const before = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+
+			const added = await patientModel.addMedicalSupplyToPatient(
+				seeded.patient_id,
+				shipment.supply_id,
+				shipment.shipment_id,
+				2,
+				30,
+				insertedData.users[0].user_id
+			);
+
+			await patientModel.removeMedicalSupplyFromPatient(
+				seeded.patient_id,
+				added.usage_id,
+				insertedData.users[0].user_id
+			);
+
+			const usageCount = await query(
+				"SELECT COUNT(*)::int AS c FROM MedicalSupplyUsage WHERE usage_id = $1",
+				[added.usage_id]
+			);
+			expect(usageCount.rows[0].c).toBe(0);
+
+			const txCount = await query(
+				"SELECT COUNT(*)::int AS c FROM MedicalSupplyTransaction WHERE transaction_id = $1",
+				[added.transaction_id]
+			);
+			expect(txCount.rows[0].c).toBe(0);
+
+			const detailCount = await query(
+				"SELECT COUNT(*)::int AS c FROM BillDetail WHERE bill_detail_id = $1",
+				[added.bill_detail_id]
+			);
+			expect(detailCount.rows[0].c).toBe(0);
+
+			const after = await query(
+				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
+			);
+			expect(Number(after.rows[0].quantity)).toBe(Number(before.rows[0].quantity));
+		});
+
+		it("should reject an unknown usage without leaking a transaction", async () => {
+			await expectAsync(
+				patientModel.removeMedicalSupplyFromPatient(
+					insertedData.patients[1].patient_id,
+					999999123,
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Medical supply usage not found for this patient");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+	});
+
 	describe("searchPatients", () => {
 		it("should find patients by exact name match", async () => {
 			const result = await patientModel.searchPatients("John Patient");

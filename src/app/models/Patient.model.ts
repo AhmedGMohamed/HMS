@@ -1724,81 +1724,84 @@ export class PatientModel {
 		patientId: number,
 		drugUsageId: number
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Validate patient exists and is admitted
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+		return withTransaction(async (client) =>
+			this.removeDrugFromPatientTx(patientId, drugUsageId, executorFromClient(client))
+		);
+	}
 
-			// Get drug usage details
-			const drugUsageSql = `
-				SELECT du.*, dt.shipment_id, dt.transaction_id, dt.quantity as transaction_quantity
-				FROM DrugUsage du
-				JOIN DrugTransaction dt ON du.transaction_id = dt.transaction_id
-				WHERE du.usage_id = $1 AND du.patient_id = $2;
-			`;
-			const drugUsageResult = await query(drugUsageSql, [
-				drugUsageId,
-				patientId
-			]);
-
-			if (drugUsageResult.rows.length === 0) {
-				throw new Error("Drug usage not found");
-			}
-
-			const usage = drugUsageResult.rows[0];
-			console.log(usage);
-
-			// Return the original transaction quantity to shipment
-			await query(
-				`UPDATE DrugShipment 
-				 SET quantity = quantity + $1 
-				 WHERE shipment_id = $2`,
-				[usage.transaction_quantity, usage.shipment_id]
-			);
-
-			// Remove drug usage
-			await query(
-				`DELETE FROM DrugUsage 
-				 WHERE usage_id = $1`,
-				[drugUsageId]
-			);
-
-			// Remove drug transaction
-			await query(
-				`DELETE FROM DrugTransaction 
-				 WHERE transaction_id = $1`,
-				[usage.transaction_id]
-			);
-
-			// Remove from bill details
-			await query(
-				`DELETE FROM BillDetail
-				 WHERE bill_detail_id = (
-				 	SELECT bill_detail_id
-					FROM BillDetail
-					WHERE bill_id = $1 AND drug_shipment_id = $2
-					AND quantity = $3
-					LIMIT 1
-				 )`,
-				[
-					currentAdmission.bill_id,
-					usage.shipment_id,
-					usage.transaction_quantity
-				]
-			);
-
-			// Update bill total
-			await this.updateBillTotal(currentAdmission.bill_id!);
-
-			await query("COMMIT");
-			return usage;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+	private async removeDrugFromPatientTx(
+		patientId: number,
+		drugUsageId: number,
+		exec: QueryExecutor
+	): Promise<any> {
+		// Validate patient exists and is admitted
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
 		}
+
+		// Get drug usage details
+		const drugUsageSql = `
+			SELECT du.*, dt.shipment_id, dt.transaction_id, dt.quantity as transaction_quantity
+			FROM DrugUsage du
+			JOIN DrugTransaction dt ON du.transaction_id = dt.transaction_id
+			WHERE du.usage_id = $1 AND du.patient_id = $2;
+		`;
+		const drugUsageResult = await exec(drugUsageSql, [
+			drugUsageId,
+			patientId
+		]);
+
+		if (drugUsageResult.rows.length === 0) {
+			throw new Error("Drug usage not found");
+		}
+
+		const usage = drugUsageResult.rows[0];
+		console.log(usage);
+
+		// Return the original transaction quantity to shipment
+		await exec(
+			`UPDATE DrugShipment
+			 SET quantity = quantity + $1
+			 WHERE shipment_id = $2`,
+			[usage.transaction_quantity, usage.shipment_id]
+		);
+
+		// Remove drug usage
+		await exec(
+			`DELETE FROM DrugUsage
+			 WHERE usage_id = $1`,
+			[drugUsageId]
+		);
+
+		// Remove drug transaction
+		await exec(
+			`DELETE FROM DrugTransaction
+			 WHERE transaction_id = $1`,
+			[usage.transaction_id]
+		);
+
+		// Remove from bill details
+		await exec(
+			`DELETE FROM BillDetail
+			 WHERE bill_detail_id = (
+			SELECT bill_detail_id
+				FROM BillDetail
+				WHERE bill_id = $1 AND drug_shipment_id = $2
+				AND quantity = $3
+				LIMIT 1
+			 )`,
+			[
+				currentAdmission.bill_id,
+				usage.shipment_id,
+				usage.transaction_quantity
+			]
+		);
+
+		// Update bill total
+		await this.updateBillTotal(currentAdmission.bill_id!, exec);
+
+		return usage;
 	}
 
 	private async addAutoAdmissionServices(
@@ -2182,34 +2185,39 @@ export class PatientModel {
 		quantity: number,
 		price: number
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Validate patient and admission
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+		return withTransaction(async (client) =>
+			this.addDrugToPatientBillTx(patientId, shipmentId, quantity, price, executorFromClient(client))
+		);
+	}
 
-			// Add to bill detail
-			const billDetailSql = `
+	private async addDrugToPatientBillTx(
+		patientId: number,
+		shipmentId: number,
+		quantity: number,
+		price: number,
+		exec: QueryExecutor
+	): Promise<any> {
+		// Validate patient and admission
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
+		}
+
+		// Add to bill detail
+		const billDetailSql = `
         	    INSERT INTO BillDetail (bill_id, drug_shipment_id, quantity, unit_price, charge_type, sale_type, generated_at)
         	    VALUES ($1, $2, $3, $4, 'drug', 'admitted', CURRENT_TIMESTAMP)
         	`;
-			await query(billDetailSql, [
-				currentAdmission.bill_id,
-				shipmentId,
-				quantity,
-				price
-			]);
+		await exec(billDetailSql, [
+			currentAdmission.bill_id,
+			shipmentId,
+			quantity,
+			price
+		]);
 
-			// Update bill total
-			await this.updateBillTotal(currentAdmission.bill_id!);
+		// Update bill total
+		await this.updateBillTotal(currentAdmission.bill_id!, exec);
 
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
 	}
 
 	/**
@@ -2223,125 +2231,132 @@ export class PatientModel {
 		price: number,
 		userId: number
 	): Promise<any> {
-		await query("BEGIN");
-		try {
-			// Verify patient is active and admitted
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+		return withTransaction(async (client) =>
+			this.addMedicalSupplyToPatientTx(patientId, supplyId, shipmentId, quantity, price, userId, executorFromClient(client))
+		);
+	}
 
-			if (!currentAdmission.bill_id) {
-				throw new Error("No active bill found for patient");
-			}
-
-			// Verify supply exists
-			const supplyResult = await query(
-				"SELECT supply_id FROM MedicalSupply WHERE supply_id = $1",
-				[supplyId]
-			);
-
-			if (supplyResult.rows.length === 0) {
-				throw new Error("Medical supply not found");
-			}
-
-			// Verify shipment exists and belongs to the correct supply
-			const shipmentResult = await query(
-				`
-				SELECT shipment_id, quantity, supply_id 
-				FROM MedicalSupplyShipment 
-				WHERE shipment_id = $1 AND supply_id = $2
-			`,
-				[shipmentId, supplyId]
-			);
-
-			if (shipmentResult.rows.length === 0) {
-				throw new Error("Invalid shipment for this medical supply");
-			}
-
-			// Check if sufficient quantity available
-			if (quantity > shipmentResult.rows[0].quantity) {
-				throw new Error("Insufficient quantity in selected shipment");
-			}
-
-			// Update shipment quantity
-			await query(
-				`
-				UPDATE MedicalSupplyShipment
-				SET quantity = quantity - $1
-				WHERE shipment_id = $2
-			`,
-				[quantity, shipmentId]
-			);
-
-			// Create transaction
-			const transactionResult = await query(
-				`
-				INSERT INTO MedicalSupplyTransaction (
-					shipment_id, transaction_type, quantity,
-					price, created_by_user_id
-				)
-				VALUES ($1, 'patient', $2, $3, $4)
-				RETURNING transaction_id
-			`,
-				[shipmentId, quantity, price, userId]
-			);
-
-			const transactionId = transactionResult.rows[0].transaction_id;
-
-			// Create usage record
-			const usageResult = await query(
-				`
-				INSERT INTO MedicalSupplyUsage (
-					patient_id, supply_id, transaction_id, patient_history_id,
-					remaining_quantity, last_administered
-				)
-				VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-				RETURNING usage_id
-			`,
-				[
-					patientId,
-					supplyId,
-					transactionId,
-					currentAdmission.patient_history_id,
-					quantity
-				]
-			);
-
-			// Add to bill
-			const billDetailResult = await query(
-				`
-				INSERT INTO BillDetail (
-					bill_id, charge_type, medical_supply_shipment_id,
-					quantity, unit_price, sale_type
-				)
-				VALUES ($1, $2, $3, $4, $5, 'admitted')
-				RETURNING bill_detail_id
-			`,
-				[currentAdmission.bill_id, "supply", shipmentId, quantity, price]
-			);
-
-			// Update bill total
-			await query(
-				`
-				UPDATE Bill
-				SET total_amount = total_amount + $1
-				WHERE bill_id = $2
-			`,
-				[quantity * price, currentAdmission.bill_id]
-			);
-
-			await query("COMMIT");
-
-			return {
-				usage_id: usageResult.rows[0].usage_id,
-				bill_detail_id: billDetailResult.rows[0].bill_detail_id,
-				transaction_id: transactionId
-			};
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+	private async addMedicalSupplyToPatientTx(
+		patientId: number,
+		supplyId: number,
+		shipmentId: number,
+		quantity: number,
+		price: number,
+		userId: number,
+		exec: QueryExecutor
+	): Promise<any> {
+		// Verify patient is active and admitted
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
 		}
+
+		if (!currentAdmission.bill_id) {
+			throw new Error("No active bill found for patient");
+		}
+
+		// Verify supply exists
+		const supplyResult = await exec(
+			"SELECT supply_id FROM MedicalSupply WHERE supply_id = $1",
+			[supplyId]
+		);
+
+		if (supplyResult.rows.length === 0) {
+			throw new Error("Medical supply not found");
+		}
+
+		// Verify shipment exists and belongs to the correct supply
+		const shipmentResult = await exec(
+			`
+			SELECT shipment_id, quantity, supply_id
+			FROM MedicalSupplyShipment
+			WHERE shipment_id = $1 AND supply_id = $2
+		`,
+			[shipmentId, supplyId]
+		);
+
+		if (shipmentResult.rows.length === 0) {
+			throw new Error("Invalid shipment for this medical supply");
+		}
+
+		// Check if sufficient quantity available
+		if (quantity > shipmentResult.rows[0].quantity) {
+			throw new Error("Insufficient quantity in selected shipment");
+		}
+
+		// Update shipment quantity
+		await exec(
+			`
+			UPDATE MedicalSupplyShipment
+			SET quantity = quantity - $1
+			WHERE shipment_id = $2
+		`,
+			[quantity, shipmentId]
+		);
+
+		// Create transaction
+		const transactionResult = await exec(
+			`
+			INSERT INTO MedicalSupplyTransaction (
+				shipment_id, transaction_type, quantity,
+				price, created_by_user_id
+			)
+			VALUES ($1, 'patient', $2, $3, $4)
+			RETURNING transaction_id
+		`,
+			[shipmentId, quantity, price, userId]
+		);
+
+		const transactionId = transactionResult.rows[0].transaction_id;
+
+		// Create usage record
+		const usageResult = await exec(
+			`
+			INSERT INTO MedicalSupplyUsage (
+				patient_id, supply_id, transaction_id, patient_history_id,
+				remaining_quantity, last_administered
+			)
+			VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+			RETURNING usage_id
+		`,
+			[
+				patientId,
+				supplyId,
+				transactionId,
+				currentAdmission.patient_history_id,
+				quantity
+			]
+		);
+
+		// Add to bill
+		const billDetailResult = await exec(
+			`
+			INSERT INTO BillDetail (
+				bill_id, charge_type, medical_supply_shipment_id,
+				quantity, unit_price, sale_type
+			)
+			VALUES ($1, $2, $3, $4, $5, 'admitted')
+			RETURNING bill_detail_id
+		`,
+			[currentAdmission.bill_id, "supply", shipmentId, quantity, price]
+		);
+
+		// Update bill total
+		await exec(
+			`
+			UPDATE Bill
+			SET total_amount = total_amount + $1
+			WHERE bill_id = $2
+		`,
+			[quantity * price, currentAdmission.bill_id]
+		);
+
+
+		return {
+			usage_id: usageResult.rows[0].usage_id,
+			bill_detail_id: billDetailResult.rows[0].bill_detail_id,
+			transaction_id: transactionId
+		};
 	}
 
 	/**
@@ -2352,95 +2367,99 @@ export class PatientModel {
 		usageId: number,
 		userId: number
 	): Promise<void> {
-		await query("BEGIN");
-		try {
-			// Get usage details
-			const usageResult = await query(
-				`
-				SELECT 
-					msu.usage_id,
-					msu.patient_id,
-					msu.supply_id,
-					msu.transaction_id,
-					msu.patient_history_id,
-					msu.remaining_quantity,
-					mst.shipment_id,
-					mst.quantity as original_quantity,
-					mst.price,
-					ph.bill_id
-				FROM MedicalSupplyUsage msu
-				JOIN MedicalSupplyTransaction mst ON msu.transaction_id = mst.transaction_id
-				JOIN PatientHistory ph ON msu.patient_history_id = ph.patient_history_id
-				WHERE msu.usage_id = $1 AND msu.patient_id = $2
-			`,
-				[usageId, patientId]
-			);
+		return withTransaction(async (client) =>
+			this.removeMedicalSupplyFromPatientTx(patientId, usageId, userId, executorFromClient(client))
+		);
+	}
 
-			if (usageResult.rows.length === 0) {
-				throw new Error("Medical supply usage not found for this patient");
-			}
+	private async removeMedicalSupplyFromPatientTx(
+		patientId: number,
+		usageId: number,
+		userId: number,
+		exec: QueryExecutor
+	): Promise<void> {
+		// Get usage details
+		const usageResult = await exec(
+			`
+			SELECT
+				msu.usage_id,
+				msu.patient_id,
+				msu.supply_id,
+				msu.transaction_id,
+				msu.patient_history_id,
+				msu.remaining_quantity,
+				mst.shipment_id,
+				mst.quantity as original_quantity,
+				mst.price,
+				ph.bill_id
+			FROM MedicalSupplyUsage msu
+			JOIN MedicalSupplyTransaction mst ON msu.transaction_id = mst.transaction_id
+			JOIN PatientHistory ph ON msu.patient_history_id = ph.patient_history_id
+			WHERE msu.usage_id = $1 AND msu.patient_id = $2
+		`,
+			[usageId, patientId]
+		);
 
-			const usage = usageResult.rows[0];
-
-			// Verify patient is still admitted
-			const currentAdmission = await this.getCurrentAdmission(patientId);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
-
-			// Return quantity to shipment
-			await query(
-				`
-				UPDATE MedicalSupplyShipment
-				SET quantity = quantity + $1
-				WHERE shipment_id = $2
-			`,
-				[usage.original_quantity, usage.shipment_id]
-			);
-
-			// Remove from bill
-			const billDetailResult = await query(
-				`
-				DELETE FROM BillDetail
-				WHERE bill_id = $1 
-				AND medical_supply_shipment_id = (
-					SELECT shipment_id FROM MedicalSupplyTransaction WHERE transaction_id = $2
-				)
-				RETURNING quantity, unit_price
-			`,
-				[usage.bill_id, usage.transaction_id]
-			);
-
-			if (billDetailResult.rows.length > 0) {
-				const removedCost =
-					billDetailResult.rows[0].quantity * billDetailResult.rows[0].unit_price;
-
-				// Update bill total
-				await query(
-					`
-					UPDATE Bill
-					SET total_amount = total_amount - $1
-					WHERE bill_id = $2
-				`,
-					[removedCost, usage.bill_id]
-				);
-			}
-
-			// Delete usage record
-			await query("DELETE FROM MedicalSupplyUsage WHERE usage_id = $1", [
-				usageId
-			]);
-
-			// Delete transaction
-			await query("DELETE FROM MedicalSupplyTransaction WHERE transaction_id = $1", [
-				usage.transaction_id
-			]);
-
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
+		if (usageResult.rows.length === 0) {
+			throw new Error("Medical supply usage not found for this patient");
 		}
+
+		const usage = usageResult.rows[0];
+
+		// Verify patient is still admitted
+		const currentAdmission = await this.getCurrentAdmission(patientId, exec);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
+		}
+
+		// Return quantity to shipment
+		await exec(
+			`
+			UPDATE MedicalSupplyShipment
+			SET quantity = quantity + $1
+			WHERE shipment_id = $2
+		`,
+			[usage.original_quantity, usage.shipment_id]
+		);
+
+		// Remove from bill
+		const billDetailResult = await exec(
+			`
+			DELETE FROM BillDetail
+			WHERE bill_id = $1
+			AND medical_supply_shipment_id = (
+				SELECT shipment_id FROM MedicalSupplyTransaction WHERE transaction_id = $2
+			)
+			RETURNING quantity, unit_price
+		`,
+			[usage.bill_id, usage.transaction_id]
+		);
+
+		if (billDetailResult.rows.length > 0) {
+			const removedCost =
+				billDetailResult.rows[0].quantity * billDetailResult.rows[0].unit_price;
+
+			// Update bill total
+			await exec(
+				`
+				UPDATE Bill
+				SET total_amount = total_amount - $1
+				WHERE bill_id = $2
+			`,
+				[removedCost, usage.bill_id]
+			);
+		}
+
+		// Delete usage record
+		await exec("DELETE FROM MedicalSupplyUsage WHERE usage_id = $1", [
+			usageId
+		]);
+
+		// Delete transaction
+		await exec("DELETE FROM MedicalSupplyTransaction WHERE transaction_id = $1", [
+			usage.transaction_id
+		]);
+
 	}
 }
 
