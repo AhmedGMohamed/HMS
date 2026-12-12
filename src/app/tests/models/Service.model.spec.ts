@@ -1,5 +1,6 @@
 import { ServiceModel } from "../../models/Service.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
 
 describe("ServiceModel", () => {
 	let serviceModel: ServiceModel;
@@ -156,6 +157,35 @@ describe("ServiceModel", () => {
 			expect(serviceDrugs.length).toBe(1);
 			expect(serviceDrugs[0].drug_id).toBe(drug.drug_id);
 		});
+
+		it("should roll back the service insert when a price insert fails", async () => {
+			await expectAsync(
+				serviceModel.createService({
+					name: "Rollback Service",
+					auto_renew: false,
+					auto_add_on_admission: false,
+					service_type: "once",
+					prices: [
+						{
+							pricelist_id: 999999,
+							price: 100.0,
+							requires_prepayment: false
+						}
+					]
+				})
+			).toBeRejected();
+
+			const count = await query(
+				"SELECT COUNT(*)::int AS count FROM Service WHERE name = $1",
+				["Rollback Service"]
+			);
+			expect(count.rows[0].count).toBe(0);
+
+			const leaked = await query(
+				"SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(leaked.rows[0].count).toBe(0);
+		});
 	});
 
 	describe("updateService", () => {
@@ -213,6 +243,131 @@ describe("ServiceModel", () => {
 			);
 			expect(serviceDrugs.length).toBe(1);
 			expect(serviceDrugs.some((d) => d.drug_id === drug.drug_id)).toBeTrue();
+		});
+
+		it("should roll back rename and price changes when drug association fails", async () => {
+			const service = insertedData.services[0];
+
+			await expectAsync(
+				serviceModel.updateService({
+					service_id: service.service_id,
+					name: "Rolled Back Name",
+					prices: [
+						{
+							pricelist_id: insertedData.priceLists[0].pricelist_id,
+							price: 999.0,
+							requires_prepayment: false
+						}
+					],
+					drugs: [999999]
+				})
+			).toBeRejected();
+
+			const after = await serviceModel.getServiceById(service.service_id);
+			expect(after.name).toBe(service.name);
+
+			const leaked = await query(
+				"SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(leaked.rows[0].count).toBe(0);
+		});
+	});
+
+	describe("deleteService", () => {
+		it("should delete an unreferenced service", async () => {
+			const created = await serviceModel.createService({
+				name: "Deletable Service",
+				auto_renew: false,
+				auto_add_on_admission: false,
+				service_type: "once",
+				prices: []
+			});
+
+			await serviceModel.deleteService(created.service_id);
+
+			await expectAsync(
+				serviceModel.getServiceById(created.service_id)
+			).toBeRejectedWithError("Service not found");
+		});
+
+		it("should refuse to delete a referenced service and keep it", async () => {
+			const service = insertedData.services[0];
+
+			await expectAsync(
+				serviceModel.deleteService(service.service_id)
+			).toBeRejectedWithError(/Cannot delete this service/);
+
+			const after = await serviceModel.getServiceById(service.service_id);
+			expect(after.service_id).toBe(service.service_id);
+		});
+	});
+
+	describe("updateServiceDrugs", () => {
+		it("should replace associations and clear them with an empty list", async () => {
+			const service = insertedData.services[1];
+			const drug = insertedData.drugCards[0];
+
+			await serviceModel.updateServiceDrugs(service.service_id, [drug.drug_id]);
+			let drugs = await serviceModel.getServiceDrugs(service.service_id);
+			expect(drugs.map((d) => d.drug_id)).toEqual([drug.drug_id]);
+
+			await serviceModel.updateServiceDrugs(service.service_id, []);
+			drugs = await serviceModel.getServiceDrugs(service.service_id);
+			expect(drugs.length).toBe(0);
+		});
+
+		it("should roll back association changes when an insert fails", async () => {
+			const service = insertedData.services[1];
+			const drug = insertedData.drugCards[0];
+
+			await serviceModel.updateServiceDrugs(service.service_id, [drug.drug_id]);
+
+			await expectAsync(
+				serviceModel.updateServiceDrugs(service.service_id, [999999])
+			).toBeRejected();
+
+			const drugs = await serviceModel.getServiceDrugs(service.service_id);
+			expect(drugs.map((d) => d.drug_id)).toEqual([drug.drug_id]);
+
+			const leaked = await query(
+				"SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(leaked.rows[0].count).toBe(0);
+		});
+	});
+
+	describe("addServiceToPatient", () => {
+		it("should add an active patient service", async () => {
+			const patient = insertedData.patients[0];
+			const service = insertedData.services[1];
+
+			const result = await serviceModel.addServiceToPatient(
+				patient.patient_id,
+				service.service_id
+			);
+
+			expect(result.patient_id).toBe(patient.patient_id);
+			expect(result.service_id).toBe(service.service_id);
+			expect(result.is_active).toBeTrue();
+		});
+
+		it("should reject an unknown service without inserting or leaking", async () => {
+			const patient = insertedData.patients[0];
+
+			await expectAsync(
+				serviceModel.addServiceToPatient(patient.patient_id, 999999)
+			).toBeRejectedWithError("Service not found");
+
+			const count = await query(
+				"SELECT COUNT(*)::int AS count FROM ActivePatientService WHERE patient_id = $1 AND service_id = 999999",
+				[patient.patient_id]
+			);
+			expect(count.rows[0].count).toBe(0);
+
+			const leaked = await query(
+				"SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(leaked.rows[0].count).toBe(0);
 		});
 	});
 
