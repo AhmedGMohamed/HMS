@@ -861,103 +861,107 @@ export class PatientModel {
 	async dischargePatient(
 		data: DischargePatientDTO
 	): Promise<{ patient: Patient; finalBill: Bill }> {
-		await query("BEGIN");
-		try {
-			// Check if patient exists and is admitted
-			const patient = await this.getPatientById(data.patient_id);
-			if (!patient) {
-				throw new Error("Patient not found");
-			}
+		return withTransaction(async (client) =>
+			this.dischargePatientTx(data, executorFromClient(client))
+		);
+	}
 
-			const currentAdmission = await this.getCurrentAdmission(
-				data.patient_id
-			);
-			if (!currentAdmission) {
-				throw new Error("Patient is not currently admitted");
-			}
+	private async dischargePatientTx(
+		data: DischargePatientDTO,
+		exec: QueryExecutor
+	): Promise<{ patient: Patient; finalBill: Bill }> {
+		// Check if patient exists and is admitted
+		const patient = await this.getPatientById(data.patient_id, exec);
+		if (!patient) {
+			throw new Error("Patient not found");
+		}
 
-			const dischargeTime = data.discharge_time
-				? new Date(data.discharge_time)
-				: new Date();
+		const currentAdmission = await this.getCurrentAdmission(
+			data.patient_id,
+			exec
+		);
+		if (!currentAdmission) {
+			throw new Error("Patient is not currently admitted");
+		}
 
-			// Update patient history with discharge info
-			await query(
-				`UPDATE PatientHistory 
+		const dischargeTime = data.discharge_time
+			? new Date(data.discharge_time)
+			: new Date();
+
+		// Update patient history with discharge info
+		await exec(
+			`UPDATE PatientHistory
                  SET discharge_time = $1, leave_reason = $2
                  WHERE patient_history_id = $3`,
-				[
-					dischargeTime,
-					data.leave_reason,
-					currentAdmission.patient_history_id
-				]
-			);
+			[
+				dischargeTime,
+				data.leave_reason,
+				currentAdmission.patient_history_id
+			]
+		);
 
-			// Archive doctors
-			await query(
-				`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
+		// Archive doctors
+		await exec(
+			`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
              SELECT $1, doctor_id FROM PatientDoctor WHERE patient_id = $2 ON CONFLICT DO NOTHING`,
-				[currentAdmission.patient_history_id, data.patient_id]
-			);
+			[currentAdmission.patient_history_id, data.patient_id]
+		);
 
-			// Archive nurses
-			await query(
-				`INSERT INTO NursePatientHistory (patient_history_id, nurse_id)
+		// Archive nurses
+		await exec(
+			`INSERT INTO NursePatientHistory (patient_history_id, nurse_id)
              SELECT $1, nurse_id FROM PatientNurse WHERE patient_id = $2 ON CONFLICT DO NOTHING`,
-				[currentAdmission.patient_history_id, data.patient_id]
-			);
+			[currentAdmission.patient_history_id, data.patient_id]
+		);
 
-			// Clear current doctors
-			await query(
-				`UPDATE PatientDoctor SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
-				[data.patient_id]
-			);
+		// Clear current doctors
+		await exec(
+			`UPDATE PatientDoctor SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
+			[data.patient_id]
+		);
 
-			// Clear current nurses
-			await query(
-				`UPDATE PatientNurse SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
-				[data.patient_id]
-			);
+		// Clear current nurses
+		await exec(
+			`UPDATE PatientNurse SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
+			[data.patient_id]
+		);
 
-			// Mark patient as inactive
-			await query(
-				"UPDATE Patient SET is_active = false WHERE patient_id = $1",
-				[data.patient_id]
-			);
+		// Mark patient as inactive
+		await exec(
+			"UPDATE Patient SET is_active = false WHERE patient_id = $1",
+			[data.patient_id]
+		);
 
-			// Deactivate all active patient services
-			await query(
-				`UPDATE ActivePatientService 
-                 SET is_active = false, end_date = $1 
+		// Deactivate all active patient services
+		await exec(
+			`UPDATE ActivePatientService
+                 SET is_active = false, end_date = $1
                  WHERE patient_id = $2 AND is_active = true`,
-				[dischargeTime, data.patient_id]
-			);
+			[dischargeTime, data.patient_id]
+		);
 
-			// Set remaining drug usage to 0
-			await query(
-				"UPDATE DrugUsage SET remaining_quantity = 0 WHERE patient_id = $1",
-				[data.patient_id]
-			);
+		// Set remaining drug usage to 0
+		await exec(
+			"UPDATE DrugUsage SET remaining_quantity = 0 WHERE patient_id = $1",
+			[data.patient_id]
+		);
 
-			// Set remaining medical supply usage to 0
-			await query(
-				"UPDATE MedicalSupplyUsage SET remaining_quantity = 0 WHERE patient_id = $1",
-				[data.patient_id]
-			);
+		// Set remaining medical supply usage to 0
+		await exec(
+			"UPDATE MedicalSupplyUsage SET remaining_quantity = 0 WHERE patient_id = $1",
+			[data.patient_id]
+		);
 
-			// Get final bill
-			const finalBill = await this.getPatientBill(
-				currentAdmission.bill_id!
-			);
+		// Get final bill
+		const finalBill = await this.getPatientBill(
+			currentAdmission.bill_id!,
+			exec
+		);
 
-			await query("COMMIT");
-			return {
-				patient: (await this.getPatientById(data.patient_id))!,
-				finalBill
-			};
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return {
+			patient: (await this.getPatientById(data.patient_id, exec))!,
+			finalBill
+		};
 	}
 
 	async handlePatientDischarge(patientId: number): Promise<void> {
@@ -2009,7 +2013,7 @@ export class PatientModel {
 		await BillModel.recalculateTotal(billId, exec);
 	}
 
-	private async getPatientBill(billId: number): Promise<Bill> {
+	private async getPatientBill(billId: number, exec: QueryExecutor = query): Promise<Bill> {
 		const sql = `
             SELECT b.*, 
                    json_agg(
@@ -2034,7 +2038,7 @@ export class PatientModel {
             WHERE b.bill_id = $1
             GROUP BY b.bill_id;
         `;
-		const result = await query(sql, [billId]);
+		const result = await exec(sql, [billId]);
 		return result.rows[0];
 	}
 

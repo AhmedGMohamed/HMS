@@ -334,6 +334,53 @@ describe("PatientModel", () => {
 		});
 	});
 
+	describe("dischargePatient", () => {
+		it("should discharge the admitted patient and return the final bill", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.dischargePatient({
+				patient_id: seeded.patient_id,
+				leave_reason: "improvement"
+			});
+
+			expect(result.patient.is_active).toBe(false);
+			expect(result.finalBill.bill_id).toBeGreaterThan(0);
+			expect(await patientModel.getCurrentAdmission(seeded.patient_id)).toBeNull();
+
+			const { rows } = await query(
+				"SELECT discharge_time, leave_reason FROM PatientHistory WHERE patient_id = $1 ORDER BY patient_history_id DESC LIMIT 1",
+				[seeded.patient_id]
+			);
+			expect(rows[0].leave_reason).toBe("improvement");
+			expect(rows[0].discharge_time).not.toBeNull();
+		});
+
+		it("should reject when the patient is not currently admitted", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.dischargePatient({
+					patient_id: seeded.patient_id,
+					leave_reason: "improvement"
+				})
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
+		});
+
+		it("should reject when the patient does not exist", async () => {
+			await expectAsync(
+				patientModel.dischargePatient({
+					patient_id: 999999,
+					leave_reason: "improvement"
+				})
+			).toBeRejectedWithError("Patient not found");
+		});
+	});
+
 	describe("searchPatients", () => {
 		it("should find patients by exact name match", async () => {
 			const result = await patientModel.searchPatients("John Patient");
