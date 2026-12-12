@@ -1,6 +1,14 @@
 import { DrugCardModel } from "../../models/DrugCard.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 import { UnitConversion } from "../../utils/types/drugs.js";
+import { query } from "../../models/database/connection.js";
+
+async function idleInTransactionCount(): Promise<number> {
+	const result = await query(
+		`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'`
+	);
+	return result.rows[0].count;
+}
 
 describe("DrugCardModel", () => {
 	let drugCardModel: DrugCardModel;
@@ -211,6 +219,27 @@ describe("DrugCardModel", () => {
 			).toBeRejectedWithError(
 				"Cannot delete drug with existing shipments"
 			);
+		});
+
+		it("should reject deleting drug with shipments without leaking a transaction", async () => {
+			await expectAsync(
+				drugCardModel.deleteDrugCard(insertedData.drugCards[0].drug_id)
+			).toBeRejectedWithError(
+				"Cannot delete drug with existing shipments"
+			);
+			expect(await idleInTransactionCount()).toBe(0);
+			expect(
+				await drugCardModel.getDrugCardById(
+					insertedData.drugCards[0].drug_id
+				)
+			).not.toBeNull();
+		});
+
+		it("should reject deleting an unknown drug without leaking a transaction", async () => {
+			await expectAsync(
+				drugCardModel.deleteDrugCard(999999)
+			).toBeRejectedWithError("Drug not found");
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 
 		it("should reject deleting drug associated with services", async () => {

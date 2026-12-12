@@ -1,5 +1,13 @@
 import { DrugUsageModel } from "../../models/DrugUsage.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
+
+async function idleInTransactionCount(): Promise<number> {
+	const result = await query(
+		`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'`
+	);
+	return result.rows[0].count;
+}
 
 describe("DrugUsageModel", () => {
 	let drugUsageModel: DrugUsageModel;
@@ -175,6 +183,38 @@ describe("DrugUsageModel", () => {
 				)
 			).toBeRejectedWithError("Insufficient quantity in selected shipment");
 		});
+
+		it("should leave shipment quantity unchanged on insufficient stock", async () => {
+			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const readQuantity = async () =>
+				Number(
+					(
+						await query(
+							"SELECT quantity FROM DrugShipment WHERE shipment_id = $1",
+							[shipmentId]
+						)
+					).rows[0].quantity
+				);
+			const before = await readQuantity();
+
+			await expectAsync(
+				drugUsageModel.createDrugUsage(
+					{
+						patient_id: insertedData.patients[0].patient_id,
+						drug_id: insertedData.drugCards[0].drug_id,
+						patient_history_id:
+							insertedData.patientHistories[0].patient_history_id,
+						shipment_id: shipmentId,
+						quantity: 999999,
+						price: 100.0
+					},
+					insertedData.users[0].user_id
+				)
+			).toBeRejectedWithError("Insufficient quantity in selected shipment");
+
+			expect(await readQuantity()).toBe(before);
+			expect(await idleInTransactionCount()).toBe(0);
+		});
 	});
 
 	describe("updateDrugUsage", () => {
@@ -225,6 +265,14 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.updateDrugUsage(updateData)
 			).toBeRejectedWithError("Drug usage not found");
+		});
+
+		it("should return existing usage without leaking when no fields are provided", async () => {
+			const result = await drugUsageModel.updateDrugUsage({
+				usage_id: insertedData.drugUsages[0].usage_id
+			});
+			expect(result.usage_id).toBe(insertedData.drugUsages[0].usage_id);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
 

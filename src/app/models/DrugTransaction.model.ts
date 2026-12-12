@@ -1,5 +1,5 @@
 // src/app/models/DrugTransaction.model.ts
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
 	CreateDrugTransactionDTO,
 	TransactionWithDetails,
@@ -36,7 +36,8 @@ export class DrugTransactionModel {
 	}
 
 	async getTransactionById(
-		transactionId: number
+		transactionId: number,
+		exec: QueryExecutor = query
 	): Promise<TransactionWithDetails | null> {
 		try {
 			const sql = `
@@ -57,7 +58,7 @@ export class DrugTransactionModel {
                 LEFT JOIN Patient p ON dt.patient_id = p.patient_id
                 WHERE dt.transaction_id = $1;
             `;
-			const result = await query(sql, [transactionId]);
+			const result = await exec(sql, [transactionId]);
 			return result.rows[0] || null;
 		} catch (error) {
 			throw error;
@@ -68,13 +69,21 @@ export class DrugTransactionModel {
 		data: CreateDrugTransactionDTO,
 		userId: number
 	): Promise<TransactionWithDetails> {
-		try {
-			await query("BEGIN");
+		return withTransaction(async (client) =>
+			this.createTransactionTx(data, userId, executorFromClient(client))
+		);
+	}
 
-			// Get shipment details to validate and convert quantity
-			const shipmentResult = await query(
-				`
-                SELECT 
+	private async createTransactionTx(
+		data: CreateDrugTransactionDTO,
+		userId: number,
+		exec: QueryExecutor
+	): Promise<TransactionWithDetails> {
+
+		// Get shipment details to validate and convert quantity
+		const shipmentResult = await exec(
+			`
+                SELECT
                     ds.*,
                     dc.unit_conversion,
                     dc.drug_id
@@ -82,64 +91,64 @@ export class DrugTransactionModel {
                 JOIN DrugCard dc ON ds.drug_id = dc.drug_id
                 WHERE ds.shipment_id = $1;
             `,
-				[data.shipment_id]
+			[data.shipment_id]
+		);
+
+		if (shipmentResult.rows.length === 0) {
+			throw new Error("Shipment not found");
+		}
+
+		const shipment = shipmentResult.rows[0];
+
+		// Check if enough quantity available
+		if (data.quantity > shipment.quantity) {
+			throw new Error("Insufficient quantity in shipment");
+		}
+
+		let patientId: number | null = null;
+		let patientHistoryId: number | null = null;
+
+		if (data.transaction_type !== "outside") {
+			if (!data.patient_id) {
+				throw new Error("Missing patient");
+			}
+
+			const patientResult = await exec(
+				"SELECT patient_id FROM Patient WHERE patient_id = $1",
+				[data.patient_id]
 			);
 
-			if (shipmentResult.rows.length === 0) {
-				throw new Error("Shipment not found");
+			if (patientResult.rows.length === 0) {
+				throw new Error("Patient not found");
 			}
 
-			const shipment = shipmentResult.rows[0];
+			patientId = data.patient_id;
 
-			// Check if enough quantity available
-			if (data.quantity > shipment.quantity) {
-				throw new Error("Insufficient quantity in shipment");
-			}
-
-			let patientId: number | null = null;
-			let patientHistoryId: number | null = null;
-
-			if (data.transaction_type !== "outside") {
-				if (!data.patient_id) {
-					throw new Error("Missing patient");
-				}
-
-				const patientResult = await query(
-					"SELECT patient_id FROM Patient WHERE patient_id = $1",
-					[data.patient_id]
-				);
-
-				if (patientResult.rows.length === 0) {
-					throw new Error("Patient not found");
-				}
-
-				patientId = data.patient_id;
-
-				if (data.transaction_type === "patient") {
-					const admissionResult = await query(
-						`SELECT ph.patient_history_id
+			if (data.transaction_type === "patient") {
+				const admissionResult = await exec(
+					`SELECT ph.patient_history_id
                          FROM PatientHistory ph
                          WHERE ph.patient_id = $1 AND ph.discharge_time IS NULL
                          ORDER BY ph.admission_time DESC
                          LIMIT 1;`,
-						[data.patient_id]
-					);
-
-					if (admissionResult.rows.length === 0) {
-						throw new Error("Patient is not currently admitted");
-					}
-
-					patientHistoryId =
-						admissionResult.rows[0].patient_history_id;
-				}
-			} else if (data.patient_id) {
-				throw new Error(
-					"patient_id must not be set for outside transactions"
+					[data.patient_id]
 				);
-			}
 
-			// Create transaction
-			const transactionSql = `
+				if (admissionResult.rows.length === 0) {
+					throw new Error("Patient is not currently admitted");
+				}
+
+				patientHistoryId =
+					admissionResult.rows[0].patient_history_id;
+			}
+		} else if (data.patient_id) {
+			throw new Error(
+				"patient_id must not be set for outside transactions"
+			);
+		}
+
+		// Create transaction
+		const transactionSql = `
                 INSERT INTO DrugTransaction (
                     shipment_id, transaction_type, quantity,
                     price, created_by_user_id, patient_id
@@ -148,55 +157,49 @@ export class DrugTransactionModel {
                 RETURNING *;
             `;
 
-			const transactionResult = await query(transactionSql, [
-				data.shipment_id,
-				data.transaction_type,
-				data.quantity,
-				data.price,
-				userId,
-				patientId
-			]);
+		const transactionResult = await exec(transactionSql, [
+			data.shipment_id,
+			data.transaction_type,
+			data.quantity,
+			data.price,
+			userId,
+			patientId
+		]);
 
-			// Update shipment quantity
-			await query(
-				`
+		// Update shipment quantity
+		await exec(
+			`
                 UPDATE DrugShipment
                 SET quantity = quantity - $1
                 WHERE shipment_id = $2;
             `,
-				[data.quantity, data.shipment_id]
-			);
+			[data.quantity, data.shipment_id]
+		);
 
-			// For patient sales, create the associated DrugUsage record
-			if (data.transaction_type === "patient") {
-				await query(
-					`INSERT INTO DrugUsage (
+		// For patient sales, create the associated DrugUsage record
+		if (data.transaction_type === "patient") {
+			await exec(
+				`INSERT INTO DrugUsage (
                         patient_id, drug_id, transaction_id, patient_history_id,
                         remaining_quantity
                     ) VALUES ($1, $2, $3, $4, $5)`,
-					[
-						patientId,
-						shipment.drug_id,
-						transactionResult.rows[0].transaction_id,
-						patientHistoryId,
-						data.quantity
-					]
-				);
-			}
-
-			// Get full transaction details
-			const transaction = await this.getTransactionById(
-				transactionResult.rows[0].transaction_id
+				[
+					patientId,
+					shipment.drug_id,
+					transactionResult.rows[0].transaction_id,
+					patientHistoryId,
+					data.quantity
+				]
 			);
-
-			await query("COMMIT");
-			return transaction!;
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
 		}
-	}
 
+		// Get full transaction details
+		const transaction = await this.getTransactionById(
+			transactionResult.rows[0].transaction_id
+		, exec);
+
+		return transaction!;
+	}
 	async getTransactionsByFilters(
 		filters: DrugTransactionFilters
 	): Promise<TransactionWithDetails[]> {

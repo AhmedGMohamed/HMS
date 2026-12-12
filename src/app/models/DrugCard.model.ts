@@ -1,4 +1,4 @@
-import { query } from "./database/connection.js";
+import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import {
 	DrugCard,
 	CreateDrugCardDTO,
@@ -46,14 +46,14 @@ export class DrugCardModel {
 		}
 	}
 
-	async getDrugCardById(drugId: number): Promise<DrugCard | null> {
+	async getDrugCardById(drugId: number, exec: QueryExecutor = query): Promise<DrugCard | null> {
 		try {
 			const sql = `
                 SELECT * 
                 FROM DrugCard 
                 WHERE drug_id = $1;
             `;
-			const result = await query(sql, [drugId]);
+			const result = await exec(sql, [drugId]);
 			return result.rows[0] || null;
 		} catch (error) {
 			throw error;
@@ -211,45 +211,46 @@ export class DrugCardModel {
 	}
 
 	async deleteDrugCard(drugId: number): Promise<void> {
-		try {
-			await query("BEGIN");
-
-			// Check if drug exists
-			const existingDrug = await this.getDrugCardById(drugId);
-			if (!existingDrug) {
-				throw new Error("Drug not found");
-			}
-
-			// Check if drug has any shipments
-			const shipments = await query(
-				"SELECT shipment_id FROM DrugShipment WHERE drug_id = $1",
-				[drugId]
-			);
-
-			if (shipments.rows.length > 0) {
-				throw new Error("Cannot delete drug with existing shipments");
-			}
-
-			// Check if drug is used in any services
-			const services = await query(
-				"SELECT service_id FROM ServiceDrug WHERE drug_id = $1",
-				[drugId]
-			);
-
-			if (services.rows.length > 0) {
-				throw new Error("Cannot delete drug associated with services");
-			}
-
-			// Delete drug card
-			await query("DELETE FROM DrugCard WHERE drug_id = $1", [drugId]);
-
-			await query("COMMIT");
-		} catch (error) {
-			await query("ROLLBACK");
-			throw error;
-		}
+		return withTransaction(async (client) =>
+			this.deleteDrugCardTx(drugId, executorFromClient(client))
+		);
 	}
 
+	private async deleteDrugCardTx(
+		drugId: number,
+		exec: QueryExecutor
+	): Promise<void> {
+
+		// Check if drug exists
+		const existingDrug = await this.getDrugCardById(drugId, exec);
+		if (!existingDrug) {
+			throw new Error("Drug not found");
+		}
+
+		// Check if drug has any shipments
+		const shipments = await exec(
+			"SELECT shipment_id FROM DrugShipment WHERE drug_id = $1",
+			[drugId]
+		);
+
+		if (shipments.rows.length > 0) {
+			throw new Error("Cannot delete drug with existing shipments");
+		}
+
+		// Check if drug is used in any services
+		const services = await exec(
+			"SELECT service_id FROM ServiceDrug WHERE drug_id = $1",
+			[drugId]
+		);
+
+		if (services.rows.length > 0) {
+			throw new Error("Cannot delete drug associated with services");
+		}
+
+		// Delete drug card
+		await exec("DELETE FROM DrugCard WHERE drug_id = $1", [drugId]);
+
+	}
 	async searchDrugs(searchTerm: string): Promise<DrugSearchResult[]> {
 		try {
 			const sql = `
