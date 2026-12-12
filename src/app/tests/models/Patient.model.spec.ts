@@ -4,6 +4,7 @@ import {
 	UpdatePatientDTO
 } from "../../utils/types/patients.js";
 import { TestData, dbHelper } from "../helpers/db.helper.js";
+import { query } from "../../models/database/connection.js";
 
 describe("PatientModel", () => {
 	let patientModel: PatientModel;
@@ -155,6 +156,65 @@ describe("PatientModel", () => {
 				guardian_info: null
 			} as unknown as UpdatePatientDTO);
 			expect(cleared!.guardian_info).toBeNull();
+		});
+
+		it("should apply a diagnosis-only update to the open admission in the same transaction", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.updatePatient({
+				patient_id: seeded.patient_id,
+				diagnosis: "Updated diagnosis"
+			});
+
+			expect(result).not.toBeNull();
+			const admission = await patientModel.getCurrentAdmission(
+				seeded.patient_id
+			);
+			expect(admission!.diagnosis).toBe("Updated diagnosis");
+		});
+
+		it("should reject and persist nothing when diagnosis targets a patient who is not admitted", async () => {
+			const seeded = insertedData.patients[1];
+
+			await expectAsync(
+				patientModel.updatePatient({
+					patient_id: seeded.patient_id,
+					phone: "5557778888",
+					diagnosis: "Should not persist"
+				})
+			).toBeRejectedWithError("Patient is not currently admitted");
+
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.phone).toBe(seeded.phone);
+		});
+
+		it("should roll back the patient update when attending-doctor assignment fails", async () => {
+			const seeded = insertedData.patients[0];
+
+			await expectAsync(
+				patientModel.updatePatient({
+					patient_id: seeded.patient_id,
+					phone: "5559990000",
+					attending_doctors: { add: [999999] }
+				})
+			).toBeRejectedWithError("Doctor with ID 999999 not found");
+
+			const after = await patientModel.getPatientById(seeded.patient_id);
+			expect(after!.phone).toBe(seeded.phone);
+		});
+
+		it("should not leak an open transaction on a no-field update", async () => {
+			const seeded = insertedData.patients[0];
+
+			const result = await patientModel.updatePatient({
+				patient_id: seeded.patient_id
+			});
+
+			expect(result!.patient_id).toBe(seeded.patient_id);
+			const { rows } = await query(
+				"SELECT COUNT(*)::int AS c FROM pg_stat_activity WHERE usename = current_user AND state = 'idle in transaction'"
+			);
+			expect(rows[0].c).toBe(0);
 		});
 	});
 
