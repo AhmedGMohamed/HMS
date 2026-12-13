@@ -301,4 +301,215 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
+
+	// Arranges a bill-linked open admission for the seeded insured patient
+	// plus a past last_cleared_date, so financial aggregations include it.
+	const arrangeSarahBill = async (): Promise<number> => {
+		const medicare = insertedData.insuranceCompanies.medicare;
+		const sarah = insertedData.patients.sarahInsurance;
+		await query(
+			"UPDATE InsuranceCompany SET last_cleared_date = '2020-01-01' WHERE insurance_id = $1",
+			[medicare.insurance_id]
+		);
+		const { rows } = await query(
+			`INSERT INTO Bill (patient_id, total_amount, paid_amount, generated_at, issued_by_user_id)
+			 VALUES ($1, 1000, 250, CURRENT_TIMESTAMP, $2) RETURNING bill_id`,
+			[sarah.patient_id, insertedData.users.admin.user_id]
+		);
+		const billId = rows[0].bill_id as number;
+		await query(
+			"INSERT INTO PatientHistory (patient_id, bill_id, diagnosis, admission_time) VALUES ($1, $2, 'probe', CURRENT_TIMESTAMP)",
+			[sarah.patient_id, billId]
+		);
+		return billId;
+	};
+
+	describe("getAllInsuranceCompanies", () => {
+		it("should return seeded companies ordered by name with patient counts", async () => {
+			const { rows, total } = await InsuranceModel.getAllInsuranceCompanies();
+
+			expect(total).toBe(2);
+			expect(rows.map((r) => r.name)).toEqual([
+				"HealthFirst",
+				"MediCare Insurance"
+			]);
+			const medicare = rows.find(
+				(r) => r.insurance_id === insertedData.insuranceCompanies.medicare.insurance_id
+			)!;
+			expect(medicare.patient_count).toBe(1); // sarahInsurance
+			const healthFirst = rows.find(
+				(r) => r.insurance_id === insertedData.insuranceCompanies.healthFirst.insurance_id
+			)!;
+			expect(healthFirst.patient_count).toBe(0);
+		});
+
+		it("should filter by search text and honour pagination", async () => {
+			const { rows, total } = await InsuranceModel.getAllInsuranceCompanies({
+				q: "Medi",
+				limit: 1,
+				offset: 0
+			});
+
+			expect(total).toBe(1);
+			expect(rows.length).toBe(1);
+			expect(rows[0].name).toBe("MediCare Insurance");
+		});
+	});
+
+	describe("getInsuranceCompanyById", () => {
+		it("should return a company with patient_count and null for unknown ids", async () => {
+			const medicare = await InsuranceModel.getInsuranceCompanyById(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+			expect(medicare).not.toBeNull();
+			expect(medicare!.name).toBe("MediCare Insurance");
+			expect(medicare!.patient_count).toBe(1);
+
+			expect(await InsuranceModel.getInsuranceCompanyById(999999)).toBeNull();
+		});
+	});
+
+	describe("getPatientsByInsurance", () => {
+		it("should return the seeded insured patient without an admission", async () => {
+			const rows = await InsuranceModel.getPatientsByInsurance(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].patient_id).toBe(
+				insertedData.patients.sarahInsurance.patient_id
+			);
+			expect(rows[0].insurance_card_id).toBe("INS123456");
+			expect(rows[0].current_admission).toBeUndefined();
+		});
+
+		it("should include the current admission and outstanding amount once bill-linked", async () => {
+			const billId = await arrangeSarahBill();
+
+			const rows = await InsuranceModel.getPatientsByInsurance(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].current_admission).toBeDefined();
+			expect(rows[0].current_admission!.bill_id).toBe(billId);
+			expect(rows[0].current_admission!.total_amount).toBe(1000);
+			expect(rows[0].current_admission!.paid_amount).toBe(250);
+			expect(rows[0].current_admission!.outstanding_amount).toBe(750);
+		});
+	});
+
+	describe("getAllInsurancePayments / deleteInsurancePayment", () => {
+		it("should list payments with joins, filter by company, and delete by id", async () => {
+			const medicarePayment = await InsuranceModel.createInsurancePayment({
+				insurance_id: insertedData.insuranceCompanies.medicare.insurance_id,
+				payment_amount: 500,
+				payment_from: "2026-01-01",
+				payment_to: "2026-02-01",
+				added_by_user_id: insertedData.users.admin.user_id
+			});
+			const healthFirstPayment = await InsuranceModel.createInsurancePayment({
+				insurance_id: insertedData.insuranceCompanies.healthFirst.insurance_id,
+				payment_amount: 300,
+				payment_from: "2026-01-01",
+				payment_to: "2026-02-01",
+				added_by_user_id: insertedData.users.admin.user_id
+			});
+
+			const all = await InsuranceModel.getAllInsurancePayments();
+			expect(all.length).toBe(2);
+			expect(
+				all.every((p) => p.added_by_username === "admin")
+			).toBeTrue();
+			expect(
+				all
+					.map(
+						(p) =>
+							(p as unknown as { insurance_name?: string })
+								.insurance_name
+					)
+					.sort()
+			).toEqual(["HealthFirst", "MediCare Insurance"]);
+
+			const filtered = await InsuranceModel.getAllInsurancePayments(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+			expect(filtered.length).toBe(1);
+			expect(filtered[0].payment_id).toBe(medicarePayment.payment_id);
+
+			expect(
+				await InsuranceModel.deleteInsurancePayment(medicarePayment.payment_id)
+			).toBeTrue();
+			const remaining = await InsuranceModel.getAllInsurancePayments();
+			expect(remaining.length).toBe(1);
+			expect(remaining[0].payment_id).toBe(healthFirstPayment.payment_id);
+		});
+
+		it("should return false when deleting an unknown payment", async () => {
+			expect(await InsuranceModel.deleteInsurancePayment(999999)).toBeFalse();
+		});
+	});
+
+	describe("getInsuranceStatistics", () => {
+		it("should report seeded patient counts with zeroed financials", async () => {
+			const stats = await InsuranceModel.getInsuranceStatistics(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+
+			expect(stats.total_patients).toBe(1);
+			expect(stats.active_patients).toBe(1);
+			expect(stats.total_admissions).toBe(0);
+			expect(stats.current_admissions).toBe(0);
+			expect(stats.total_billed).toBe(0);
+			expect(stats.total_insurance_payments).toBe(0);
+			expect(stats.net_outstanding).toBe(0);
+			expect(stats.payment_coverage_percentage).toBe(0);
+		});
+
+		it("should aggregate billed/paid/outstanding and payment coverage once bill-linked", async () => {
+			await arrangeSarahBill();
+			await InsuranceModel.createInsurancePayment({
+				insurance_id: insertedData.insuranceCompanies.medicare.insurance_id,
+				payment_amount: 500,
+				payment_from: "2026-01-01",
+				payment_to: "2026-02-01",
+				added_by_user_id: insertedData.users.admin.user_id
+			});
+
+			const stats = await InsuranceModel.getInsuranceStatistics(
+				insertedData.insuranceCompanies.medicare.insurance_id
+			);
+
+			expect(stats.total_admissions).toBe(1);
+			expect(stats.current_admissions).toBe(1);
+			expect(stats.total_billed).toBe(1000);
+			expect(stats.total_paid).toBe(250);
+			expect(stats.total_outstanding).toBe(750);
+			expect(stats.total_insurance_payments).toBe(500);
+			expect(stats.net_outstanding).toBe(250);
+			expect(stats.payment_coverage_percentage).toBe(50);
+		});
+	});
+
+	describe("getInsuranceOutstandingByPeriod", () => {
+		it("should return zero when no bill-linked outstanding exists", async () => {
+			const outstanding = await InsuranceModel.getInsuranceOutstandingByPeriod(
+				insertedData.insuranceCompanies.medicare.insurance_id,
+				"2024-01-01",
+				"2030-12-31"
+			);
+			expect(outstanding).toBe(0);
+		});
+
+		it("should sum outstanding amounts for bills after the clear date in range", async () => {
+			await arrangeSarahBill();
+
+			const outstanding = await InsuranceModel.getInsuranceOutstandingByPeriod(
+				insertedData.insuranceCompanies.medicare.insurance_id,
+				"2024-01-01",
+				"2030-12-31"
+			);
+			expect(outstanding).toBe(750);
+		});
+	});
 });
