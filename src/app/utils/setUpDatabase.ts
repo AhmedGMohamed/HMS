@@ -200,13 +200,16 @@ export async function initDB() {
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			issued_by_user_id INTEGER REFERENCES "User"(user_id)
 		);
-		-- Selective discount/VAT scopes (migration
-		-- models/database/migrations/add_bill_scope_columns.sql). Declared here
-		-- as an idempotent ALTER so a fresh install matches an upgraded DB:
-		-- Bill.model.recalculateTotal and the reports read these columns.
+		-- Selective discount/VAT scopes. Declared here as an idempotent ALTER so a fresh install matches an upgraded DB (see the db-migrate baseline migration). Bill.model.recalculateTotal and the reports read these columns.
 		ALTER TABLE Bill
 			ADD COLUMN IF NOT EXISTS discount_scope JSONB DEFAULT '["services", "drugs", "supplies", "tests"]',
 			ADD COLUMN IF NOT EXISTS vat_scope_custom JSONB DEFAULT '["services", "drugs", "supplies", "tests"]';
+		UPDATE Bill
+		SET discount_scope = '["services", "drugs", "supplies", "tests"]',
+			vat_scope_custom = '["services", "drugs", "supplies", "tests"]'
+		WHERE discount_scope IS NULL OR vat_scope_custom IS NULL;
+		COMMENT ON COLUMN Bill.discount_scope IS 'JSONB array of item types where discount applies: services, drugs, supplies, tests';
+		COMMENT ON COLUMN Bill.vat_scope_custom IS 'JSONB array of item types where VAT applies: services, drugs, supplies, tests';
 		CREATE TABLE IF NOT EXISTS PatientHistory (
 			patient_history_id SERIAL PRIMARY KEY,
 			patient_id INTEGER REFERENCES Patient(patient_id),
@@ -532,8 +535,7 @@ export async function initDB() {
 		-- Create indexes for DoctorServicePrice
 		CREATE INDEX IF NOT EXISTS idx_doctor_service_price_doctor ON DoctorServicePrice(doctor_id);
 		CREATE INDEX IF NOT EXISTS idx_doctor_service_price_service ON DoctorServicePrice(service_id);
-		-- Reports (Phase 6.11): payroll + clock-in range scans.
-		-- Keep in sync with src/app/models/database/migrations/003_reports_indexes.sql
+		-- Reports (Phase 6.11): payroll + clock-in range scans. Part of the db-migrate baseline migration — keep initDB and the baseline in sync.
 		CREATE INDEX IF NOT EXISTS idx_employee_payment_employee_issued
 			ON EmployeePayment(employee_id, issued_timestamp) WHERE is_void = false;
 		CREATE INDEX IF NOT EXISTS idx_employee_clock_in_employee_clock_in
@@ -542,6 +544,9 @@ export async function initDB() {
 			ON EmployeeClockIn(employee_id, clock_in) WHERE pay_deduction > 0;
 		CREATE INDEX IF NOT EXISTS idx_employee_need_clock_in
 			ON Employee(need_clock_in, is_active);
+		CREATE INDEX IF NOT EXISTS idx_user_role_id   ON "User"(role_id);
+		CREATE INDEX IF NOT EXISTS idx_user_is_active ON "User"(is_active);
+		CREATE INDEX IF NOT EXISTS idx_user_is_system ON "User"(is_system);
 		-- Add a view for currently admitted patients with their details
 		CREATE OR REPLACE VIEW CurrentAdmissions AS
 		SELECT p.patient_id,
