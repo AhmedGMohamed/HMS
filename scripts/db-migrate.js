@@ -33,11 +33,48 @@ const rootDir = path.resolve(
 );
 
 // `.env`: `src/app/.env` first (mirrors connection.ts), else repo-root
-// `.env`. dotenv does not override already-set vars, so an explicit
-// shell `NODE_ENV` wins.
+// `.env` (fallback). dotenv does not override already-set vars, so an
+// explicit shell `NODE_ENV` (or any other shell var) wins over the file.
 const appEnvPath = path.join(rootDir, "src", "app", ".env");
 const rootEnvPath = path.join(rootDir, ".env");
-dotenv.config({ path: existsSync(appEnvPath) ? appEnvPath : rootEnvPath });
+const envFilePath = existsSync(appEnvPath)
+	? appEnvPath
+	: existsSync(rootEnvPath)
+		? rootEnvPath
+		: null;
+// Display path relative to the repo root, e.g. `src/app/.env` or `.env`.
+// File path only — never print any loaded secret values.
+const envFileDisplay = envFilePath
+	? path.relative(rootDir, envFilePath).split(path.sep).join("/")
+	: "none";
+const dotenvResult = envFilePath
+	? dotenv.config({ path: envFilePath })
+	: { parsed: undefined, error: undefined };
+const loadedEnvDisplay =
+	envFilePath && !dotenvResult.error ? envFileDisplay : "none";
+if (dotenvResult.error) {
+	console.error(
+		`db-migrate: failed to load env file ${envFileDisplay}: ${dotenvResult.error.message}`,
+	);
+} else if (envFilePath) {
+	const fallbackNote =
+		envFilePath === rootEnvPath ? " (repo-root fallback)" : "";
+	console.log(
+		`db-migrate: loaded env vars from ${envFileDisplay}${fallbackNote}`,
+	);
+} else {
+	console.log(
+		"db-migrate: no env file found (looked for src/app/.env, then .env); using shell variables only",
+	);
+}
+
+// Capture the raw port values before defaulting/normalization so the
+// fail-fast validation below can reject a present-but-unparseable port
+// instead of silently masking it.
+const rawPorts = {
+	DB_PORT: process.env.DB_PORT,
+	DB_PORT_TEST: process.env.DB_PORT_TEST,
+};
 
 // Port defaults/normalization mirroring connection.ts: `{"ENV": ...}`
 // interpolation in database.json yields strings (or undefined when unset).
@@ -92,26 +129,101 @@ const migrationsDir = path.join(rootDir, "src", "app", "migrations");
 // Top-level flags (--help/--version) forward verbatim to db-migrate.
 const isFlagCommand = command.startsWith("-");
 
-// Env selection: respect an explicit `--env`/`-e` in forwarded args;
-// otherwise map NODE_ENV ∈ {test, dev, development} -> `test` env block,
-// else the non-test env block (mirrors connection.ts). Always passing
-// `--env` explicitly avoids relying on db-migrate's own default-env
-// semantics. Note: db-migrate 1.9 treats a `"default"` key in
-// database.json as the *name* of the default env (string), not as an
-// env block (`--env default` errors "not found"), so the non-test block
-// is named `dev` and `"default": "dev"` selects it by default.
-const hasEnvArg = rest.some(
-	(arg) =>
-		arg === "--env" ||
-		arg === "-e" ||
-		arg.startsWith("--env=") ||
-		arg.startsWith("-e="),
-);
+// Env selection: respect an explicit `--env`/`-e` in forwarded args
+// (all forms: `--env=x`, `--env x`, `-e=x`, `-e x`, and the attached
+// short form `-ex`); otherwise map NODE_ENV ∈ {test, dev, development}
+// -> `test` env block, else the non-test env block (mirrors
+// connection.ts). Always passing `--env` explicitly avoids relying on
+// db-migrate's own default-env semantics. Note: db-migrate 1.9 treats
+// a `"default"` key in database.json as the *name* of the default env
+// (string), not as an env block (`--env default` errors "not found"),
+// so the non-test block is named `dev` and `"default": "dev"` selects
+// it by default.
+const isEnvArg = (arg) =>
+	arg === "--env" ||
+	arg.startsWith("--env=") ||
+	arg === "-e" ||
+	arg.startsWith("-e=") ||
+	(arg.startsWith("-e") && !arg.startsWith("--") && arg.length > 2);
+const hasEnvArg = rest.some(isEnvArg);
 const testNodeEnvs = new Set(["test", "dev", "development"]);
 const dbMigrateEnv = testNodeEnvs.has(process.env.NODE_ENV)
 	? "test"
 	: "dev";
+
+// Effective env block db-migrate will use: an explicit `--env`/`-e`
+// value if present, else the NODE_ENV-mapped block above. Fail-fast
+// validation must check the variables for this block, not just the
+// NODE_ENV mapping.
+let explicitEnv;
+if (hasEnvArg) {
+	const envArgIndex = rest.findIndex(isEnvArg);
+	const envArg = rest[envArgIndex];
+	if (envArg.startsWith("--env=")) {
+		explicitEnv = envArg.slice("--env=".length);
+	} else if (envArg.startsWith("-e=")) {
+		explicitEnv = envArg.slice("-e=".length);
+	} else if (envArg === "--env" || envArg === "-e") {
+		explicitEnv = rest[envArgIndex + 1];
+	} else {
+		// Attached short form: `-e<value>` (e.g. `-etest`).
+		explicitEnv = envArg.slice("-e".length);
+	}
+}
+const effectiveEnv = explicitEnv || dbMigrateEnv;
 const envArgs = hasEnvArg ? rest : ["--env", dbMigrateEnv, ...rest];
+
+// Fail-fast env validation (before spawning db-migrate): with a
+// missing/partial env, `{"ENV": ...}` interpolation in database.json
+// yields undefined and pg falls back to libpq defaults (OS user /
+// localhost), so e.g. `reset` could hit the wrong local database.
+// Refuse to spawn instead. `create` only scaffolds files and flag
+// commands (`--help`/`--version`) are forwarded verbatim — neither
+// connects to a database, so they are exempt from the DB-var checks.
+if (!isFlagCommand && command !== "create") {
+	const requiredVars =
+		effectiveEnv === "test"
+			? ["DB_USER_TEST", "DB_HOST_TEST", "DB_NAME_TEST", "DB_PASSWORD_TEST"]
+			: ["DB_USER", "DB_HOST", "DB_NAME", "DB_PASSWORD"];
+	const missingVars = requiredVars.filter(
+		(key) => !process.env[key] || !process.env[key].trim(),
+	);
+	const invalidVars = [];
+	for (const key of ["DB_PORT", "DB_PORT_TEST"]) {
+		const raw = rawPorts[key];
+		if (
+			raw !== undefined &&
+			raw.trim() !== "" &&
+			!/^-?\d+$/.test(raw.trim())
+		) {
+			invalidVars.push(`${key}="${raw}" is not a valid integer`);
+		}
+	}
+	if (missingVars.length > 0 || invalidVars.length > 0) {
+		console.error(
+			"db-migrate: refusing to run with missing/invalid database environment variables:",
+		);
+		if (missingVars.length > 0) {
+			console.error(
+				`  Missing required variables (env block "${effectiveEnv}"): ${missingVars.join(", ")}`,
+			);
+		}
+		if (invalidVars.length > 0) {
+			console.error(`  Invalid variables: ${invalidVars.join(", ")}`);
+		}
+		console.error(
+			`  NODE_ENV=${process.env.NODE_ENV ?? "(unset)"} → env block "${effectiveEnv}"`,
+		);
+		console.error(`  Env file loaded: ${loadedEnvDisplay}`);
+		console.error(
+			"  Note: shell variables take precedence over dotenv files; set the variables above in the shell or in the env file, then retry.",
+		);
+		process.exit(1);
+	}
+	console.log(
+		`db-migrate: NODE_ENV=${process.env.NODE_ENV ?? "(unset)"} → env block "${effectiveEnv}" using vars from ${loadedEnvDisplay === "none" ? "shell environment (no env file loaded)" : loadedEnvDisplay}`,
+	);
+}
 
 const childArgs = isFlagCommand
 	? [binPath, command, ...rest]
