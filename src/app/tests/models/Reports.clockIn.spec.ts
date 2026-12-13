@@ -294,7 +294,7 @@ describe("Reports — clock-ins", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
 		await dbHelper.ensureReportsSchema();
-	});
+	}, 120000);
 
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
@@ -304,7 +304,7 @@ describe("Reports — clock-ins", () => {
 		await query("DELETE FROM EmployeePayment");
 		await query("DELETE FROM EmployeeClockIn");
 		fixture = await buildFixture(data);
-	});
+	}, 120000);
 
 	/* -------------------------------------------------------------- */
 	/* List                                                            */

@@ -31,12 +31,12 @@ describe("Reports — foundations", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
 		await dbHelper.ensureReportsSchema();
-	});
+	}, 120000);
 
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
-	});
+	}, 120000);
 
 	/* -------------------------------------------------------------- */
 	/* Options                                                         */

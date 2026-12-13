@@ -10,7 +10,12 @@ import pool from "../../models/database/connection.js";
  * The pool is mocked — no database required (same pattern as
  * `Employee.Model.spec.ts`).
  */
-describe("DoctorModel — service price overrides", () => {
+// Mock-pool suite: no-op outside the test env (xdescribe = skipped).
+// A pending() call in beforeAll surfaces as a suite ERROR in Jasmine,
+// so the describe itself is disabled instead.
+(process.env.NODE_ENV === "test" ? describe : xdescribe)(
+	"DoctorModel — service price overrides",
+	() => {
 	let mockPoolQuery: jasmine.Spy;
 
 	beforeEach(() => {

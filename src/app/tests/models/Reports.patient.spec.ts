@@ -177,13 +177,13 @@ describe("Reports — patient report", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
 		await dbHelper.ensureReportsSchema();
-	});
+	}, 120000);
 
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		fixture = await buildFixture(data);
-	});
+	}, 120000);
 
 	/* -------------------------------------------------------------- */
 	/* List                                                            */

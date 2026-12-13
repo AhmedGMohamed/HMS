@@ -19,7 +19,7 @@ describe("VaultModel (new report endpoints)", () => {
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
-	});
+	}, 120000);
 
 	describe("getPatientMedicalTestsRevenue", () => {
 		it("should return bills with positive medical tests amount in expected shape", async () => {

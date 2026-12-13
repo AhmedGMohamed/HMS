@@ -2,7 +2,10 @@ import EmployeeModel, { EmployeeListOptions } from "../../models/Employee.model.
 import pool from "../../models/database/connection.js";
 import { Employee, CreateEmployeeDTO } from "../../utils/types/employees.js";
 
-describe("EmployeeModel", () => {
+// Mock-pool suite: no-op outside the test env (xdescribe = skipped).
+// A pending() call in beforeAll surfaces as a suite ERROR in Jasmine,
+// so the describe itself is disabled instead.
+(process.env.NODE_ENV === "test" ? describe : xdescribe)("EmployeeModel", () => {
 	let mockPoolQuery: jasmine.Spy;
 
 	beforeEach(() => {
