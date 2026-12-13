@@ -22,7 +22,12 @@
 		"typecheck": "tsc -p src/renderer/tsconfig.json --noEmit && tsc -p src/app/tsconfig.json --noEmit",
 		"dist": "npm run build && electron-builder --win --x64",
 		"check-i18n": "node src/renderer/scripts/check-i18n.mjs",
-		"check-i18n:renderer": "node src/renderer/scripts/check-i18n.mjs"
+		"check-i18n:renderer": "node src/renderer/scripts/check-i18n.mjs",
+		"migrate": "node scripts/db-migrate.js up",
+		"migrate:down": "node scripts/db-migrate.js down",
+		"migrate:reset": "node scripts/db-migrate.js reset",
+		"migrate:status": "node scripts/db-migrate.js status",
+		"migrate:create": "node scripts/db-migrate.js create"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.6.0",
@@ -87,6 +92,8 @@
 		"@vitejs/plugin-react": "^6.0.2",
 		"concurrently": "^10.0.3",
 		"copyfiles": "^2.4.1",
+		"db-migrate": "^1.9.0",
+		"db-migrate-pg": "^1.7.1",
 		"electron": "^42.4.1",
 		"electron-builder": "^26.18.0",
 		"electron-reload": "^2.0.0-alpha.1",
