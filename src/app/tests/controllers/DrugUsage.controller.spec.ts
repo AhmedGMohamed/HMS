@@ -83,7 +83,8 @@ describe("DrugUsageController", () => {
 					patient_id: insertedData.patients.johnPatient.patient_id,
 					drug_id: insertedData.drugCards.paracetamol.drug_id,
 					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
-					quantity: 0.1,
+					// Current contract: quantity is in smaller units (integer).
+					quantity: 1,
 					price: 100.0
 				},
 				user: {
@@ -352,9 +353,10 @@ describe("DrugUsageController", () => {
 
 	describe("getAvailableShipments", () => {
 		it("should return available shipments for valid drug ID", async () => {
+			// Controller reads req.params.id (same param name as other handlers).
 			mockRequest = {
 				params: {
-					drugId: insertedData.drugCards.paracetamol.drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				}
 			};
 

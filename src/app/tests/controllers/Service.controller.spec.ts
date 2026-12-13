@@ -160,7 +160,17 @@ describe("ServiceController", () => {
 					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
-					name: "Updated Service"
+					name: "Updated Service",
+					// Current model contract: prices must be supplied on
+					// update (full-replace semantics; see ledger adjudication).
+					prices: [
+						{
+							pricelist_id:
+								insertedData.priceLists.standard.pricelist_id,
+							price: 100.0,
+							requires_prepayment: false
+						}
+					]
 				}
 			};
 
@@ -203,7 +213,15 @@ describe("ServiceController", () => {
 					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
-					drugs: [insertedData.drugCards.paracetamol.drug_id]
+					drugs: [insertedData.drugCards.paracetamol.drug_id],
+					prices: [
+						{
+							pricelist_id:
+								insertedData.priceLists.standard.pricelist_id,
+							price: 100.0,
+							requires_prepayment: false
+						}
+					]
 				}
 			};
 

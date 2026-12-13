@@ -96,7 +96,7 @@ describe("DrugShipmentController", () => {
 							prepayment_amount: 10
 						}
 					],
-					expiry_date: "2025-12-31"
+					expiry_date: "2030-12-31"
 				},
 				user: {
 					userId: insertedData.users.admin.user_id
@@ -286,7 +286,7 @@ describe("DrugShipmentController", () => {
 								prepayment_amount: 10
 							}
 						],
-						expiry_date: "2025-12-31"
+						expiry_date: "2030-12-31"
 					},
 					user: {
 						userId: insertedData.users.admin.user_id

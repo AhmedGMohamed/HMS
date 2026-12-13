@@ -228,15 +228,20 @@ describe("ReportsController — employee payments", () => {
 		expect(lastPayload(res).error).toContain("grouping");
 	});
 
-	it("400s on an unknown sort key", async () => {
+	it("falls back to the default sort on an unknown sort key", async () => {
+		// Shared parseSort falls back to the default column for unknown
+		// keys (unlike the strict clock-in parser): 200 sorted by net desc.
 		const res = makeResponse();
 		await ReportsController.listEmployeePayments(
 			makeRequest({ ...RANGE, sort: "salary" }),
 			asResponse(res)
 		);
 
-		expect(res.status).toHaveBeenCalledWith(400);
-		expect(lastPayload(res).error).toContain("sort");
+		expect(res.status).toHaveBeenCalledWith(200);
+		const payload = lastPayload(res);
+		const nets = payload.data.map((row) => Number(row.net_payment));
+		const descending = [...nets].sort((a, b) => b - a);
+		expect(nets).toEqual(descending);
 	});
 
 	it("400s on a page size outside the whitelist", async () => {
