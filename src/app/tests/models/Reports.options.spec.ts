@@ -82,7 +82,7 @@ describe("Reports — foundations", () => {
 
 		it("lists exactly the seeded active nurses as nurse options", async () => {
 			const options = await OptionsReportModel.getOptions(false);
-			const expected = insertedData.employees
+			const expected = insertedData.employees.all
 				.filter(
 					(employee) => employee.employee_type === "nurse" && employee.is_active
 				)
@@ -94,7 +94,7 @@ describe("Reports — foundations", () => {
 
 		it("lists exactly the employees that need to clock in as clock-in options", async () => {
 			const options = await OptionsReportModel.getOptions(false);
-			const expected = insertedData.employees
+			const expected = insertedData.employees.all
 				.filter((employee) => employee.need_clock_in && employee.is_active)
 				.map((employee) => employee.employee_id)
 				.sort((a, b) => a - b);
@@ -125,7 +125,7 @@ describe("Reports — foundations", () => {
 
 	describe("BillModel.recalculateTotal (shared helper parity)", () => {
 		it("recomputes the seeded percentage-discount bill to the expected total", async () => {
-			const bill = insertedData.bills[0];
+			const bill = insertedData.bills.johnsBill;
 			await billModel.recalculateTotal(bill.bill_id);
 
 			const updated = await billModel.getBillById(bill.bill_id);
@@ -137,7 +137,7 @@ describe("Reports — foundations", () => {
 		});
 
 		it("recomputes the seeded fixed-discount bill to the expected total", async () => {
-			const bill = insertedData.bills[1];
+			const bill = insertedData.bills.bobsBill;
 			await billModel.recalculateTotal(bill.bill_id);
 
 			const updated = await billModel.getBillById(bill.bill_id);
@@ -148,7 +148,7 @@ describe("Reports — foundations", () => {
 		});
 
 		it("stores exactly what calculateBillFinancials computes from the same inputs", async () => {
-			const bill = insertedData.bills[0];
+			const bill = insertedData.bills.johnsBill;
 			const before = await billModel.getBillById(bill.bill_id);
 			// `getBillById` returns `b.*` plus a `bill_details` JSON aggregate;
 			// the declared `Bill` type predates those scope columns.
@@ -180,7 +180,7 @@ describe("Reports — foundations", () => {
 		});
 
 		it("respects a scoped discount on the real Bill row", async () => {
-			const bill = insertedData.bills[0];
+			const bill = insertedData.bills.johnsBill;
 			await billModel.updateBill(bill.bill_id, {
 				discount_scope: ["services"],
 			} as unknown as Parameters<typeof billModel.updateBill>[1]);

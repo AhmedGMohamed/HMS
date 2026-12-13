@@ -46,7 +46,7 @@ describe("PermissionModel", () => {
 
 		it("should reject duplicate feature names", async () => {
 			const permissionData = {
-				feature_name: insertedData.permissions[0].feature_name // Using existing feature name
+				feature_name: insertedData.permissions.byName.view_dashboard.feature_name // Using existing feature name
 			};
 
 			await expectAsync(
@@ -57,7 +57,7 @@ describe("PermissionModel", () => {
 		it("should reject duplicate feature names regardless of case", async () => {
 			const permissionData = {
 				feature_name:
-					insertedData.permissions[0].feature_name.toUpperCase()
+					insertedData.permissions.byName.view_dashboard.feature_name.toUpperCase()
 			};
 
 			await expectAsync(
@@ -69,7 +69,7 @@ describe("PermissionModel", () => {
 	describe("updatePermission", () => {
 		it("should update permission feature name", async () => {
 			const updateData = {
-				permission_id: insertedData.permissions[0].permission_id,
+				permission_id: insertedData.permissions.byName.view_dashboard.permission_id,
 				feature_name: "updated_feature"
 			};
 
@@ -80,7 +80,7 @@ describe("PermissionModel", () => {
 
 		it("should update permission description", async () => {
 			const updateData = {
-				permission_id: insertedData.permissions[0].permission_id,
+				permission_id: insertedData.permissions.byName.view_dashboard.permission_id,
 				description: "Updated description"
 			};
 
@@ -91,7 +91,7 @@ describe("PermissionModel", () => {
 
 		it("should allow setting description to null", async () => {
 			const updateData = {
-				permission_id: insertedData.permissions[0].permission_id,
+				permission_id: insertedData.permissions.byName.view_dashboard.permission_id,
 				description: null
 			};
 
@@ -113,8 +113,8 @@ describe("PermissionModel", () => {
 
 		it("should reject duplicate feature names", async () => {
 			const updateData = {
-				permission_id: insertedData.permissions[1].permission_id,
-				feature_name: insertedData.permissions[0].feature_name
+				permission_id: insertedData.permissions.byName.manage_patients.permission_id,
+				feature_name: insertedData.permissions.byName.view_dashboard.feature_name
 			};
 
 			await expectAsync(
@@ -124,7 +124,7 @@ describe("PermissionModel", () => {
 
 		it("should reject empty updates", async () => {
 			const updateData = {
-				permission_id: insertedData.permissions[0].permission_id
+				permission_id: insertedData.permissions.byName.view_dashboard.permission_id
 			};
 
 			await expectAsync(
@@ -158,7 +158,7 @@ describe("PermissionModel", () => {
 			// Try to delete a permission that's assigned to the Admin role
 			await expectAsync(
 				permissionModel.deletePermission(
-					insertedData.permissions[0].permission_id
+					insertedData.permissions.byName.view_dashboard.permission_id
 				)
 			).toBeRejectedWithError(
 				"Cannot delete permission: it is assigned to roles"
@@ -175,12 +175,12 @@ describe("PermissionModel", () => {
 	describe("getPermissionById", () => {
 		it("should return existing permission", async () => {
 			const permission = await permissionModel.getPermissionById(
-				insertedData.permissions[0].permission_id
+				insertedData.permissions.byName.view_dashboard.permission_id
 			);
 
 			expect(permission).not.toBeNull();
 			expect(permission?.feature_name).toBe(
-				insertedData.permissions[0].feature_name
+				insertedData.permissions.byName.view_dashboard.feature_name
 			);
 		});
 
@@ -206,27 +206,27 @@ describe("PermissionModel", () => {
 	describe("getPermissionsByRole", () => {
 		it("should return all permissions for admin role", async () => {
 			const permissions = await permissionModel.getPermissionsByRole(
-				insertedData.roles[0].role_id // Admin role
+				insertedData.roles.admin.role_id // Admin role
 			);
 
 			expect(permissions.length).toBeGreaterThan(0);
 			// Admin should have all permissions
-			expect(permissions.length).toBe(insertedData.permissions.length);
+			expect(permissions.length).toBe(insertedData.permissions.all.length);
 		});
 
 		it("should return limited permissions for regular role", async () => {
 			const permissions = await permissionModel.getPermissionsByRole(
-				insertedData.roles[1].role_id // Regular user role
+				insertedData.roles.user.role_id // Regular user role
 			);
 
 			expect(permissions.length).toBeLessThan(
-				insertedData.permissions.length
+				insertedData.permissions.all.length
 			);
 		});
 
 		it("should return empty array for role with no permissions", async () => {
 			const permissions = await permissionModel.getPermissionsByRole(
-				insertedData.roles[2].role_id // Limited role
+				insertedData.roles.limitedUser.role_id // Limited role
 			);
 
 			expect(permissions.length).toBe(0);
@@ -236,7 +236,7 @@ describe("PermissionModel", () => {
 	describe("getUnassignedPermissions", () => {
 		it("should return empty array for admin role", async () => {
 			const permissions = await permissionModel.getUnassignedPermissions(
-				insertedData.roles[0].role_id // Admin role
+				insertedData.roles.admin.role_id // Admin role
 			);
 
 			expect(permissions.length).toBe(0);
@@ -244,7 +244,7 @@ describe("PermissionModel", () => {
 
 		it("should return some permissions for regular role", async () => {
 			const permissions = await permissionModel.getUnassignedPermissions(
-				insertedData.roles[1].role_id // Regular user role
+				insertedData.roles.user.role_id // Regular user role
 			);
 
 			expect(permissions.length).toBeGreaterThan(0);
@@ -252,10 +252,10 @@ describe("PermissionModel", () => {
 
 		it("should return all permissions for role with no permissions", async () => {
 			const permissions = await permissionModel.getUnassignedPermissions(
-				insertedData.roles[2].role_id // Limited role
+				insertedData.roles.limitedUser.role_id // Limited role
 			);
 
-			expect(permissions.length).toBe(insertedData.permissions.length);
+			expect(permissions.length).toBe(insertedData.permissions.all.length);
 		});
 	});
 

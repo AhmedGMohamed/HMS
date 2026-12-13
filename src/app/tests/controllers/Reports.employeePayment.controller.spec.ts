@@ -75,8 +75,8 @@ describe("ReportsController — employee payments", () => {
 		await query("DELETE FROM EmployeePayment");
 		await query("DELETE FROM EmployeeClockIn");
 
-		doctorId = String(data.employees[0].employee_id);
-		nurseId = String(data.employees[2].employee_id);
+		doctorId = String(data.employees.johnSmith.employee_id);
+		nurseId = String(data.employees.maryBrown.employee_id);
 
 		const { rows } = await query(
 			`INSERT INTO EmployeePayment
@@ -85,9 +85,9 @@ describe("ReportsController — employee payments", () => {
 			 VALUES ($1, 1000, 200, 'salary', true, false, $2::timestamp, $3)
 			 RETURNING payment_id`,
 			[
-				data.employees[0].employee_id,
+				data.employees.johnSmith.employee_id,
 				localStamp(-3),
-				data.users[0].user_id,
+				data.users.admin.user_id,
 			]
 		);
 		doctorPaymentId = String(rows[0].payment_id);
@@ -96,14 +96,14 @@ describe("ReportsController — employee payments", () => {
 			`INSERT INTO EmployeePayment
 			     (employee_id, payment_amount, payment_type, is_paid, is_void, issued_timestamp)
 			 VALUES ($1, 800, 'salary', false, false, $2::timestamp)`,
-			[data.employees[2].employee_id, localStamp(-1)]
+			[data.employees.maryBrown.employee_id, localStamp(-1)]
 		);
 
 		await query(
 			`INSERT INTO EmployeeClockIn (employee_id, clock_in, clock_out, pay_deduction)
 			 VALUES ($1, $2::timestamp, $3::timestamp, 40)`,
 			[
-				data.employees[0].employee_id,
+				data.employees.johnSmith.employee_id,
 				localStamp(-3, "09:30:00"),
 				localStamp(-3, "17:00:00"),
 			]

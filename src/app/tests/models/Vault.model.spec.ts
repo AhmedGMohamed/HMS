@@ -32,8 +32,8 @@ describe("VaultModel (new report endpoints)", () => {
 			expect(rows.length).toBe(1);
 			expect(rows[0]).toEqual(
 				jasmine.objectContaining({
-					patient_name: insertedData.patients[0].name,
-					bill_id: insertedData.bills[0].bill_id,
+					patient_name: insertedData.patients.johnPatient.name,
+					bill_id: insertedData.bills.johnsBill.bill_id,
 					generated_at: jasmine.any(Date),
 					medical_tests_amount: "120.00"
 				})
@@ -91,7 +91,7 @@ describe("VaultModel (new report endpoints)", () => {
 			expect(
 				rows.every(
 					(row) =>
-						!insertedData.drugShipments.some(
+						!insertedData.drugShipments.all.some(
 							(ds) => ds.shipment_id === row.shipment_id
 						)
 				)
@@ -176,7 +176,7 @@ describe("VaultModel (new report endpoints)", () => {
 			expect(rows.length).toBe(1);
 			const profit = rows[0];
 			expect(profit.supply_id).toBe(
-				insertedData.medicalSupplies[0].supply_id
+				insertedData.medicalSupplies.disposableSyringe.supply_id
 			);
 			expect(profit.total_quantity_sold).toBe("60");
 			expect(profit.total_revenue).toBe("290.00"); // 50*4 + 10*9

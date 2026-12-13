@@ -126,10 +126,10 @@ async function insertAdmission(values: {
 }
 
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const doctor = data.employees[0].employee_id;
-	const nurse = data.employees[2].employee_id;
-	const inactiveNurse = data.employees[3].employee_id;
-	const admin = data.employees[4].employee_id;
+	const doctor = data.employees.johnSmith.employee_id;
+	const nurse = data.employees.maryBrown.employee_id;
+	const inactiveNurse = data.employees.jamesWilson.employee_id;
+	const admin = data.employees.janeDoe.employee_id;
 
 	// The doctor does not need to clock in, but does — five sessions.
 	await insertClockIn({
@@ -200,13 +200,13 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	// Two admissions for patient 0 that both cover -7d. A plain
 	// `LEFT JOIN … BETWEEN` would return the assignment twice.
 	await insertAdmission({
-		patientId: data.patients[0].patient_id,
+		patientId: data.patients.johnPatient.patient_id,
 		fromDays: -20,
 		toDays: null,
 		diagnosis: "Overlap older",
 	});
 	await insertAdmission({
-		patientId: data.patients[0].patient_id,
+		patientId: data.patients.johnPatient.patient_id,
 		fromDays: -10,
 		toDays: null,
 		diagnosis: "Overlap newer",
@@ -216,7 +216,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	// missing *and* carries the assignment.
 	await insertAssignment({
 		employeeId: nurse,
-		patientId: data.patients[0].patient_id,
+		patientId: data.patients.johnPatient.patient_id,
 		workDate: localDate(-7),
 		hours: 3,
 	});
@@ -224,7 +224,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	// A day she did clock in, so the assignment lands on a real record.
 	await insertAssignment({
 		employeeId: nurse,
-		patientId: data.patients[1].patient_id,
+		patientId: data.patients.bobJohnson.patient_id,
 		workDate: localDate(-1),
 		hours: 2,
 	});
@@ -232,7 +232,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	// The admin is assigned work but never clocks in (and is not expected to).
 	await insertAssignment({
 		employeeId: admin,
-		patientId: data.patients[0].patient_id,
+		patientId: data.patients.johnPatient.patient_id,
 		workDate: localDate(-6),
 		hours: 4,
 	});
@@ -655,10 +655,13 @@ describe("Reports — clock-ins", () => {
 
 			expect(absent?.is_missing).toBe(true);
 			expect(absent?.patient_count).toBe(1);
-			expect(absent?.patients[0].patient_name).toBe("John Patient");
+			const absentPatient = absent?.patients.find(
+				(patient) => patient.patient_name === "John Patient"
+			);
+			expect(absentPatient?.patient_name).toBe("John Patient");
 			// Two admissions cover the day; the most recent one wins.
-			expect(absent?.patients[0].diagnosis).toBe("Overlap newer");
-			expect(absent?.patients[0].hours_worked).toBe(3);
+			expect(absentPatient?.diagnosis).toBe("Overlap newer");
+			expect(absentPatient?.hours_worked).toBe(3);
 		});
 
 		it("attaches the assignment to a real session too", async () => {
@@ -672,8 +675,11 @@ describe("Reports — clock-ins", () => {
 
 			expect(worked?.is_missing).toBe(false);
 			expect(worked?.patient_count).toBe(1);
-			expect(worked?.patients[0].patient_name).toBe("Bob Johnson");
-			expect(worked?.patients[0].diagnosis).toBe("Regular check-up");
+			const workedPatient = worked?.patients.find(
+				(patient) => patient.patient_name === "Bob Johnson"
+			);
+			expect(workedPatient?.patient_name).toBe("Bob Johnson");
+			expect(workedPatient?.diagnosis).toBe("Regular check-up");
 		});
 
 		it("returns no synthesized days for an inactive employee", async () => {

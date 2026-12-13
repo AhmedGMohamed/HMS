@@ -88,8 +88,8 @@ interface Fixture {
  * assignments and three unique admissions — the deduplication case.
  */
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const attending = data.doctors[0].doctor_id;
-	const referring = data.doctors[1].doctor_id;
+	const attending = data.doctors.johnSmith.doctor_id;
+	const referring = data.doctors.sarahJohnson.doctor_id;
 
 	const extraEmployees = await query(
 		`INSERT INTO Employee (
@@ -110,9 +110,9 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	const secondReferring = Number(extraDoctors.rows[0].doctor_id);
 	const supervising = Number(extraDoctors.rows[1].doctor_id);
 
-	const patientA = data.patients[0].patient_id;
-	const patientB = data.patients[1].patient_id;
-	const patientC = data.patients[2].patient_id;
+	const patientA = data.patients.johnPatient.patient_id;
+	const patientB = data.patients.bobJohnson.patient_id;
+	const patientC = data.patients.sarahInsurance.patient_id;
 
 	// Patient C switches referrer so the referred list can paginate.
 	await query(`UPDATE Patient SET referring_doctor_id = $2 WHERE patient_id = $1`, [
@@ -129,7 +129,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        bill_id = $3,
 		        diagnosis = 'Pneumonia'
 		  WHERE patient_history_id = $1`,
-		[data.patientHistories[0].patient_history_id, localStamp(-3), data.bills[0].bill_id]
+		[data.patientHistories.johnPatient.patient_history_id, localStamp(-3), data.bills.johnsBill.bill_id]
 	);
 	await query(
 		`UPDATE PatientHistory
@@ -139,10 +139,10 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        diagnosis = 'Observation'
 		  WHERE patient_history_id = $1`,
 		[
-			data.patientHistories[1].patient_history_id,
+			data.patientHistories.bobJohnson.patient_history_id,
 			localStamp(-2, "09:00:00"),
 			localStamp(-1, "12:00:00"),
-			data.bills[1].bill_id,
+			data.bills.bobsBill.bill_id,
 		]
 	);
 
@@ -183,8 +183,8 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	);
 
 	// Doctors present at each admission.
-	const admissionA = data.patientHistories[0].patient_history_id;
-	const admissionB = data.patientHistories[1].patient_history_id;
+	const admissionA = data.patientHistories.johnPatient.patient_history_id;
+	const admissionB = data.patientHistories.bobJohnson.patient_history_id;
 	await query(
 		`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
 		 VALUES ($1, $2), ($3, $2), ($4, $2), ($1, $5)`,
@@ -657,7 +657,9 @@ describe("Reports — doctor report", () => {
 				"John Patient",
 			]);
 			// Without `include_admissions` the patients carry no admission data.
-			expect(sarah.patients[0].admissions).toBeUndefined();
+			expect(
+				sarah.patients.every((patient) => patient.admissions === undefined)
+			).toBeTrue();
 		});
 
 		it("applies the same filters as the list", async () => {

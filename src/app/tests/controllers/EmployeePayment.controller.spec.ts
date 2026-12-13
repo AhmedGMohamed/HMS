@@ -86,8 +86,8 @@ describe("EmployeePaymentController", () => {
 
 	describe("getPendingPaymentGroups", () => {
 		it("should return grouped rows in the envelope", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPendingPayment(emp0, 100);
 			await insertPendingPayment(emp0, 50);
 			await insertPendingPayment(emp2, 70);
@@ -110,8 +110,8 @@ describe("EmployeePaymentController", () => {
 		});
 
 		it("should pass search, pagination, and sort through", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPendingPayment(emp0, 100);
 			await insertPendingPayment(emp2, 70);
 
@@ -140,7 +140,7 @@ describe("EmployeePaymentController", () => {
 		});
 
 		it("should fall back on invalid filters instead of failing", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
 			await insertPendingPayment(emp0, 100);
 
 			mockRequest = {
@@ -165,7 +165,7 @@ describe("EmployeePaymentController", () => {
 
 	describe("getPendingPaymentStats", () => {
 		it("should return pending and employee counts", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
 			await insertPendingPayment(emp0, 100);
 			await insertPendingPayment(emp0, 50);
 
@@ -184,8 +184,8 @@ describe("EmployeePaymentController", () => {
 
 	describe("getPendingPaymentsForEmployee", () => {
 		it("should return that employee's pending rows", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPendingPayment(emp0, 100);
 			await insertPendingPayment(emp0, 50);
 			await insertPendingPayment(emp2, 70);
@@ -206,8 +206,8 @@ describe("EmployeePaymentController", () => {
 
 	describe("bulk actions", () => {
 		it("should mark all pending payments of one employee paid", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPendingPayment(emp0, 100);
 			await insertPendingPayment(emp0, 50);
 			await insertPendingPayment(emp2, 70);
@@ -215,7 +215,7 @@ describe("EmployeePaymentController", () => {
 			mockRequest = {
 				params: { id: String(emp0) },
 				query: {},
-				user: { userId: insertedData.users[0].user_id }
+				user: { userId: insertedData.users.admin.user_id }
 			};
 
 			await EmployeePaymentController.markPendingPaymentsPaidForEmployee(
@@ -234,7 +234,7 @@ describe("EmployeePaymentController", () => {
 		});
 
 		it("should void all pending payments of one employee", async () => {
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPendingPayment(emp2, 70);
 
 			mockRequest = { params: { id: String(emp2) }, query: {} };

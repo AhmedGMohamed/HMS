@@ -78,7 +78,7 @@ describe("DoctorModel", () => {
 			// filter has something to match.
 			await query(
 				"UPDATE Employee SET shift_type = 'morning' WHERE employee_id = $1",
-				[insertedData.employees[0].employee_id]
+				[insertedData.employees.johnSmith.employee_id]
 			);
 			const byShift = await DoctorModel.getAllDoctors({
 				shiftType: "morning"
@@ -164,7 +164,7 @@ describe("DoctorModel", () => {
 
 	describe("updateDoctor", () => {
 		it("should roll back the employee update when the doctor update fails", async () => {
-			const doctorId = insertedData.doctors[0].doctor_id;
+			const doctorId = insertedData.doctors.johnSmith.doctor_id;
 			await expectAsync(
 				DoctorModel.updateDoctor(doctorId, {
 					name: "Dr. Renamed Should Not Persist",
@@ -178,7 +178,7 @@ describe("DoctorModel", () => {
 		});
 
 		it("should apply a valid rename across both tables", async () => {
-			const doctorId = insertedData.doctors[0].doctor_id;
+			const doctorId = insertedData.doctors.johnSmith.doctor_id;
 			const updated = await DoctorModel.updateDoctor(doctorId, {
 				name: "Dr. John Renamed"
 			});

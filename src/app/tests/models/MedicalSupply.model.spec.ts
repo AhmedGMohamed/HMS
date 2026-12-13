@@ -36,7 +36,7 @@ describe("MedicalSupplyModel", () => {
 					is_obligatory_continuous: false,
 					sale_quantity: 1
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			const createdResult = await query(
@@ -51,7 +51,7 @@ describe("MedicalSupplyModel", () => {
 		});
 
 		it("should reject deleting a supply with shipments without leaking", async () => {
-			const supplyId = insertedData.medicalSupplies[0].supply_id;
+			const supplyId = insertedData.medicalSupplies.disposableSyringe.supply_id;
 
 			await expectAsync(
 				supplyModel.deleteMedicalSupply(supplyId)

@@ -46,7 +46,7 @@ describe("DrugUsageController", () => {
 		it("should return drug usage by valid ID", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugUsages[0].usage_id.toString()
+					id: insertedData.drugUsages.continuous.usage_id.toString()
 				}
 			};
 
@@ -57,7 +57,7 @@ describe("DrugUsageController", () => {
 
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
-			expect(response.usage_id).toBe(insertedData.drugUsages[0].usage_id);
+			expect(response.usage_id).toBe(insertedData.drugUsages.continuous.usage_id);
 		});
 
 		it("should return 404 for non-existent usage", async () => {
@@ -80,14 +80,14 @@ describe("DrugUsageController", () => {
 		it("should create valid drug usage", async () => {
 			mockRequest = {
 				body: {
-					patient_id: insertedData.patients[0].patient_id,
-					drug_id: insertedData.drugCards[0].drug_id,
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					quantity: 0.1,
 					price: 100.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -106,14 +106,14 @@ describe("DrugUsageController", () => {
 		it("should reject invalid numeric values", async () => {
 			mockRequest = {
 				body: {
-					patient_id: insertedData.patients[0].patient_id,
-					drug_id: insertedData.drugCards[0].drug_id,
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					quantity: -1,
 					price: 100.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -147,14 +147,14 @@ describe("DrugUsageController", () => {
 		it("should reject missing shipment_id", async () => {
 			mockRequest = {
 				body: {
-					patient_id: insertedData.patients[0].patient_id,
-					drug_id: insertedData.drugCards[0].drug_id,
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
 					// Missing shipment_id
 					quantity: 1,
 					price: 100.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -172,14 +172,14 @@ describe("DrugUsageController", () => {
 		it("should reject invalid shipment for drug", async () => {
 			mockRequest = {
 				body: {
-					patient_id: insertedData.patients[0].patient_id,
-					drug_id: insertedData.drugCards[0].drug_id,
-					shipment_id: insertedData.drugShipments[1].shipment_id, // Shipment for different drug
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					shipment_id: insertedData.drugShipments.insulinEmergencyWarehouse.shipment_id, // Shipment for different drug
 					quantity: 1,
 					price: 100.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -197,14 +197,14 @@ describe("DrugUsageController", () => {
 		it("should reject insufficient quantity in specific shipment", async () => {
 			mockRequest = {
 				body: {
-					patient_id: insertedData.patients[0].patient_id,
-					drug_id: insertedData.drugCards[0].drug_id,
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					quantity: 99999, // More than available in this shipment
 					price: 100.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -224,7 +224,7 @@ describe("DrugUsageController", () => {
 		it("should update drug usage", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugUsages[0].usage_id.toString()
+					id: insertedData.drugUsages.continuous.usage_id.toString()
 				},
 				body: {
 					remaining_quantity: 5,
@@ -247,7 +247,7 @@ describe("DrugUsageController", () => {
 		it("should reject negative remaining quantity", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugUsages[0].usage_id.toString()
+					id: insertedData.drugUsages.continuous.usage_id.toString()
 				},
 				body: {
 					remaining_quantity: -1
@@ -265,7 +265,7 @@ describe("DrugUsageController", () => {
 		it("should reject invalid administration date", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugUsages[0].usage_id.toString()
+					id: insertedData.drugUsages.continuous.usage_id.toString()
 				},
 				body: {
 					last_administered: "invalid-date"
@@ -315,7 +315,7 @@ describe("DrugUsageController", () => {
 		it("should filter by patient ID", async () => {
 			mockRequest = {
 				query: {
-					patientId: insertedData.patients[0].patient_id.toString()
+					patientId: insertedData.patients.johnPatient.patient_id.toString()
 				}
 			};
 
@@ -329,7 +329,7 @@ describe("DrugUsageController", () => {
 			expect(
 				response.every(
 					(r: any) =>
-						r.patient_id === insertedData.patients[0].patient_id
+						r.patient_id === insertedData.patients.johnPatient.patient_id
 				)
 			).toBeTrue();
 		});
@@ -354,7 +354,7 @@ describe("DrugUsageController", () => {
 		it("should return available shipments for valid drug ID", async () => {
 			mockRequest = {
 				params: {
-					drugId: insertedData.drugCards[0].drug_id.toString()
+					drugId: insertedData.drugCards.paracetamol.drug_id.toString()
 				}
 			};
 

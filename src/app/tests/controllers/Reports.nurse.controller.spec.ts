@@ -65,7 +65,7 @@ describe("ReportsController — nurse report", () => {
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
-		nurseId = String(data.employees[2].employee_id);
+		nurseId = String(data.employees.maryBrown.employee_id);
 
 		// Two in-range assignments for the same nurse/patient pair on
 		// different days, plus one for a different patient.
@@ -73,9 +73,9 @@ describe("ReportsController — nurse report", () => {
 			`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
 			 VALUES ($1, $2, $4::date, 2), ($1, $2, $5::date, 3), ($1, $3, $4::date, 1)`,
 			[
-				data.employees[2].employee_id,
-				data.patients[0].patient_id,
-				data.patients[1].patient_id,
+				data.employees.maryBrown.employee_id,
+				data.patients.johnPatient.patient_id,
+				data.patients.bobJohnson.patient_id,
 				localDate(-2),
 				localDate(-1),
 			]
@@ -224,7 +224,7 @@ describe("ReportsController — nurse report", () => {
 		await ReportsController.getNurse(
 			makeRequest(
 				{ ...RANGE },
-				{ nurseId: String(data.doctors[0].doctor_id) }
+				{ nurseId: String(data.doctors.johnSmith.doctor_id) }
 			),
 			asResponse(res)
 		);

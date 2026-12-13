@@ -85,14 +85,14 @@ interface Fixture {
  * range, which is what the overlapping-admission lateral exists for.
  */
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const mary = data.employees[2].employee_id;
-	const james = data.employees[3].employee_id;
-	const attendingDoctor = data.doctors[0].doctor_id;
-	const admin = data.employees[4].employee_id;
+	const mary = data.employees.maryBrown.employee_id;
+	const james = data.employees.jamesWilson.employee_id;
+	const attendingDoctor = data.doctors.johnSmith.doctor_id;
+	const admin = data.employees.janeDoe.employee_id;
 
-	const patientA = data.patients[0].patient_id;
-	const patientB = data.patients[1].patient_id;
-	const patientC = data.patients[2].patient_id;
+	const patientA = data.patients.johnPatient.patient_id;
+	const patientB = data.patients.bobJohnson.patient_id;
+	const patientC = data.patients.sarahInsurance.patient_id;
 
 	await query(
 		`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
@@ -137,7 +137,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        discharge_time = NULL,
 		        diagnosis = 'Pneumonia'
 		  WHERE patient_history_id = $1`,
-		[data.patientHistories[0].patient_history_id, localStamp(-10)]
+		[data.patientHistories.johnPatient.patient_history_id, localStamp(-10)]
 	);
 	// B: discharged yesterday.
 	await query(
@@ -147,7 +147,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        diagnosis = 'Observation'
 		  WHERE patient_history_id = $1`,
 		[
-			data.patientHistories[1].patient_history_id,
+			data.patientHistories.bobJohnson.patient_history_id,
 			localStamp(-2, "09:00:00"),
 			localStamp(-1, "12:00:00"),
 		]
@@ -386,8 +386,11 @@ describe("Reports — nurse report", () => {
 			expect(
 				twoPatientDay.patients.map((row) => row.patient_name)
 			).toEqual(["Bob Johnson", "John Patient"]);
-			expect(twoPatientDay.patients[0].hours_worked).toBe(2);
-			expect(twoPatientDay.patients[0].diagnosis).toBe("Observation");
+			const bobTwoPatientDay = twoPatientDay.patients.find(
+				(row) => row.patient_name === "Bob Johnson"
+			);
+			expect(bobTwoPatientDay?.hours_worked).toBe(2);
+			expect(bobTwoPatientDay?.diagnosis).toBe("Observation");
 
 			const today = detail.daily_assignments[0];
 			expect(today.patient_count).toBe(1);
@@ -423,9 +426,11 @@ describe("Reports — nurse report", () => {
 			expect(detail.total).toBe(1);
 			expect(detail.daily_assignments).toHaveSize(1);
 			expect(detail.daily_assignments[0].patients).toHaveSize(1);
-			expect(detail.daily_assignments[0].patients[0].patient_name).toBe(
-				"Bob Johnson"
-			);
+			expect(
+				detail.daily_assignments[0].patients.find(
+					(patient) => patient.patient_name === "Bob Johnson"
+				)?.patient_name
+			).toBe("Bob Johnson");
 		});
 
 		it("sorts patients by hours descending", async () => {

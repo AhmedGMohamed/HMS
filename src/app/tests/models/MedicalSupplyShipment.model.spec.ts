@@ -32,19 +32,19 @@ describe("MedicalSupplyShipmentModel", () => {
 		it("should create a shipment with prices inside the transaction", async () => {
 			const result = await shipmentModel.createShipment(
 				{
-					supply_id: insertedData.medicalSupplies[1].supply_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					supply_id: insertedData.medicalSupplies.eyeDrops.supply_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: 50,
 					buy_price: 2,
 					expiry_date: "2027-01-01",
 					prices: [
 						{
-							pricelist_id: insertedData.priceLists[0].pricelist_id,
+							pricelist_id: insertedData.priceLists.standard.pricelist_id,
 							price: 3
 						}
 					]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.shipment_id).toBeGreaterThan(0);
@@ -55,7 +55,7 @@ describe("MedicalSupplyShipmentModel", () => {
 		});
 
 		it("should roll back the shipment insert when a pricelist is invalid", async () => {
-			const supplyId = insertedData.medicalSupplies[1].supply_id;
+			const supplyId = insertedData.medicalSupplies.eyeDrops.supply_id;
 			const countShipments = async (): Promise<number> => {
 				const result = await query(
 					`SELECT COUNT(*)::int AS count FROM MedicalSupplyShipment WHERE supply_id = $1`,
@@ -69,13 +69,13 @@ describe("MedicalSupplyShipmentModel", () => {
 				shipmentModel.createShipment(
 					{
 						supply_id: supplyId,
-						warehouse_id: insertedData.warehouses[0].warehouse_id,
+						warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 						quantity: 50,
 						buy_price: 2,
 						expiry_date: "2027-01-01",
 						prices: [{ pricelist_id: 999999, price: 3 }]
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError(/foreign key/);
 
@@ -86,12 +86,12 @@ describe("MedicalSupplyShipmentModel", () => {
 
 	describe("updateShipment", () => {
 		it("should update quantity and upsert prices", async () => {
-			const shipmentId = insertedData.medicalSupplyShipments[0].shipment_id;
+			const shipmentId = insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id;
 			const result = await shipmentModel.updateShipment(shipmentId, {
 				quantity: 150,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 9
 					}
 				]
@@ -101,7 +101,7 @@ describe("MedicalSupplyShipmentModel", () => {
 		});
 
 		it("should roll back the field update when a pricelist is invalid", async () => {
-			const shipmentId = insertedData.medicalSupplyShipments[0].shipment_id;
+			const shipmentId = insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id;
 			const before = await shipmentModel.getShipmentById(shipmentId);
 
 			await expectAsync(
@@ -121,14 +121,14 @@ describe("MedicalSupplyShipmentModel", () => {
 		it("should delete a fresh shipment", async () => {
 			const created = await shipmentModel.createShipment(
 				{
-					supply_id: insertedData.medicalSupplies[1].supply_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					supply_id: insertedData.medicalSupplies.eyeDrops.supply_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: 10,
 					buy_price: 2,
 					expiry_date: "2027-01-01",
 					prices: []
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await shipmentModel.deleteShipment(created.shipment_id);
@@ -139,7 +139,7 @@ describe("MedicalSupplyShipmentModel", () => {
 		});
 
 		it("should reject deleting a shipment used in transactions without leaking", async () => {
-			const shipmentId = insertedData.medicalSupplyShipments[0].shipment_id;
+			const shipmentId = insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id;
 
 			await expectAsync(
 				shipmentModel.deleteShipment(shipmentId)

@@ -16,34 +16,831 @@ import {
 	DrugUsage,
 	ShipmentPrice
 } from "../../utils/types/drugs.js";
+import { Bill, BillDetail } from "../../utils/types/billing.js";
+import { Doctor, Employee } from "../../utils/types/employees.js";
+import { InsuranceCompany } from "../../utils/types/insurance.js";
+import {
+	MedicalSupply,
+	MedicalSupplyShipment,
+	MedicalSupplyTransaction
+} from "../../utils/types/medicalSupplies.js";
+import { Warehouse } from "../../utils/types/warehouse.js";
 import overridePgDate from "../../utils/pgDateOverride.js";
 import { initDB as initAppDB } from "../../utils/setUpDatabase.js";
 
+/**
+ * Named seed fixtures returned by `seedDatabase()`.
+ *
+ * Each group is keyed by the natural name of the seeded row (never by
+ * insertion position), plus `all` (every seeded row of that group, for
+ * whole-list assertions) and a by-name/by-key lookup helper where the
+ * natural key is not a plain object key. Specs must use the named keys:
+ * positional access by index is intentionally gone so reordering an
+ * INSERT (e.g. appending the System role last) cannot break specs that
+ * mean a specific row.
+ */
+export const PERMISSION_FEATURES = [
+	"view_dashboard",
+	"manage_patients",
+	"view_patients",
+	"manage_services",
+	"manage_billing",
+	"manage_pharmacy",
+	"manage_supplies",
+	"manage_shipments",
+	"manage_insurance",
+	"manage_employees",
+	"view_vault",
+	"manage_vault",
+	"manage_reports",
+	"manage_settings",
+	"manage_users",
+	"manage_prices",
+	"manage_payments",
+	"manage_clocking",
+	"view_reports",
+	"view_only"
+] as const;
+export type PermissionFeature = (typeof PERMISSION_FEATURES)[number];
+
+export interface RoleFixtures {
+	admin: Role;
+	user: Role;
+	limitedUser: Role;
+	system: Role;
+	all: Role[];
+	byName(name: string): Role | undefined;
+}
+
+export interface PermissionFixtures {
+	byName: Record<PermissionFeature, Permission>;
+	all: Permission[];
+	byFeatureName(name: string): Permission | undefined;
+}
+
+export interface UserFixtures {
+	admin: User;
+	user: User;
+	limited: User;
+	system: User;
+	all: User[];
+	byUsername(username: string): User | undefined;
+}
+
+export interface EmployeeFixtures {
+	johnSmith: Employee;
+	sarahJohnson: Employee;
+	maryBrown: Employee;
+	jamesWilson: Employee;
+	janeDoe: Employee;
+	all: Employee[];
+	byName(name: string) : Employee | undefined;
+}
+
+/** Doctor rows carry doctor_id in the DB (the Employee FK), which the prod Doctor DTO type omits. */
+export type SeededDoctor = Doctor & { doctor_id: number };
+
+export interface DoctorFixtures {
+	johnSmith: SeededDoctor;
+	sarahJohnson: SeededDoctor;
+	all: SeededDoctor[];
+	byEmployeeId(employeeId: number) : SeededDoctor | undefined;
+}
+
+export interface InsuranceCompanyFixtures {
+	medicare: InsuranceCompany;
+	healthFirst: InsuranceCompany;
+	all: InsuranceCompany[];
+	byName(name: string) : InsuranceCompany | undefined;
+}
+
+export interface PatientFixtures {
+	johnPatient: Patient;
+	bobJohnson: Patient;
+	sarahInsurance: Patient;
+	all: Patient[];
+	byName(name: string): Patient | undefined;
+}
+
+export interface PatientHistoryFixtures {
+	johnPatient: PatientHistory;
+	bobJohnson: PatientHistory;
+	all: PatientHistory[];
+	byPatientId(patientId: number): PatientHistory | undefined;
+}
+
+export interface WarehouseFixtures {
+	mainWarehouse: Warehouse;
+	emergencyStorage: Warehouse;
+	all: Warehouse[];
+	byName(name: string) : Warehouse | undefined;
+}
+
+export interface DrugCardFixtures {
+	paracetamol: DrugCard;
+	insulin: DrugCard;
+	aspirin: DrugCard;
+	all: DrugCard[];
+	byName(name: string): DrugCard | undefined;
+}
+
+export interface DrugShipmentFixtures {
+	paracetamolMainWarehouse: DrugShipment;
+	insulinEmergencyWarehouse: DrugShipment;
+	paracetamolEmergencyWarehouse: DrugShipment;
+	all: DrugShipment[];
+	byDrugAndWarehouse(
+		drugId: number,
+		warehouseId: number
+	): DrugShipment | undefined;
+}
+
+export interface ShipmentPriceFixtures {
+	all: ShipmentPrice[];
+	byShipmentAndPriceList(
+		shipmentId: number,
+		pricelistId: number
+	): ShipmentPrice | undefined;
+}
+
+export interface DrugTransactionFixtures {
+	paracetamolPatient: DrugTransaction;
+	insulinOutside: DrugTransaction;
+	all: DrugTransaction[];
+	byShipmentAndType(
+		shipmentId: number,
+		transactionType: string
+	): DrugTransaction | undefined;
+}
+
+export interface DrugUsageFixtures {
+	continuous: DrugUsage;
+	completed: DrugUsage;
+	newlyPrescribed: DrugUsage;
+	all: DrugUsage[];
+}
+
+export interface PriceListFixtures {
+	standard: PriceList;
+	vip: PriceList;
+	insurance: PriceList;
+	all: PriceList[];
+	byName(name: string): PriceList | undefined;
+}
+
+export interface ServiceFixtures {
+	roomService: Service;
+	medicalCheck: Service;
+	monitoring: Service;
+	icuCare: Service;
+	all: Service[];
+	byName(name: string): Service | undefined;
+}
+
+export interface ServicePriceFixtures {
+	all: ServicePrice[];
+	byServiceAndPriceList(
+		serviceId: number,
+		pricelistId: number
+	): ServicePrice | undefined;
+}
+
+export interface ServiceDrugFixtures {
+	paracetamol: ServiceDrug;
+	insulin: ServiceDrug;
+	aspirin: ServiceDrug;
+	all: ServiceDrug[];
+	byDrugId(drugId: number): ServiceDrug | undefined;
+}
+
+export interface ActivePatientServiceFixtures {
+	johnRoomService: ActivePatientService;
+	johnMonitoringService: ActivePatientService;
+	bobMedicalCheckService: ActivePatientService;
+	all: ActivePatientService[];
+	byPatientAndService(
+		patientId: number,
+		serviceId: number
+	): ActivePatientService | undefined;
+}
+
+export interface BillFixtures {
+	johnsBill: Bill;
+	bobsBill: Bill;
+	all: Bill[];
+	byPatientId(patientId: number) : Bill | undefined;
+}
+
+export interface BillDetailFixtures {
+	johnIcuService: BillDetail;
+	johnParacetamolShipment: BillDetail;
+	bobMedicalCheck: BillDetail;
+	all: BillDetail[];
+}
+
+export interface MedicalSupplyFixtures {
+	disposableSyringe: MedicalSupply;
+	eyeDrops: MedicalSupply;
+	all: MedicalSupply[];
+	byName(name: string) : MedicalSupply | undefined;
+}
+
+export interface MedicalSupplyShipmentFixtures {
+	syringeMainWarehouse: MedicalSupplyShipment;
+	eyeDropsEmergencyWarehouse: MedicalSupplyShipment;
+	all: MedicalSupplyShipment[];
+	bySupplyAndWarehouse(supplyId: number, warehouseId: number) : MedicalSupplyShipment | undefined;
+}
+
+export interface MedicalSupplyTransactionFixtures {
+	syringePatient: MedicalSupplyTransaction;
+	eyeDropsOutside: MedicalSupplyTransaction;
+	eyeDropsCheck: MedicalSupplyTransaction;
+	all: MedicalSupplyTransaction[];
+	byShipmentAndType(shipmentId: number, transactionType: string) : MedicalSupplyTransaction | undefined;
+}
+
 export interface TestData {
-	roles: Role[];
-	permissions: Permission[];
-	users: User[];
-	employees: any[];
-	doctors: any[];
-	insuranceCompanies: any[];
-	patients: Patient[];
-	patientHistories: PatientHistory[];
-	warehouses: any[];
-	drugCards: DrugCard[];
-	drugShipments: DrugShipment[];
-	shipmentPrices: ShipmentPrice[];
-	drugTransactions: DrugTransaction[];
-	drugUsages: DrugUsage[];
-	priceLists: PriceList[];
-	services: Service[];
-	servicePrices: ServicePrice[];
-	serviceDrugs: ServiceDrug[];
-	activePatientServices: ActivePatientService[];
-	bills: any[];
-	billDetails: any[];
-	medicalSupplies: any[];
-	medicalSupplyShipments: any[];
-	medicalSupplyTransactions: any[];
+	roles: RoleFixtures;
+	permissions: PermissionFixtures;
+	users: UserFixtures;
+	employees: EmployeeFixtures;
+	doctors: DoctorFixtures;
+	insuranceCompanies: InsuranceCompanyFixtures;
+	patients: PatientFixtures;
+	patientHistories: PatientHistoryFixtures;
+	warehouses: WarehouseFixtures;
+	drugCards: DrugCardFixtures;
+	drugShipments: DrugShipmentFixtures;
+	shipmentPrices: ShipmentPriceFixtures;
+	drugTransactions: DrugTransactionFixtures;
+	drugUsages: DrugUsageFixtures;
+	priceLists: PriceListFixtures;
+	services: ServiceFixtures;
+	servicePrices: ServicePriceFixtures;
+	serviceDrugs: ServiceDrugFixtures;
+	activePatientServices: ActivePatientServiceFixtures;
+	bills: BillFixtures;
+	billDetails: BillDetailFixtures;
+	medicalSupplies: MedicalSupplyFixtures;
+	medicalSupplyShipments: MedicalSupplyShipmentFixtures;
+	medicalSupplyTransactions: MedicalSupplyTransactionFixtures;
+}
+
+/** Fails loudly when a named seed row is missing (builder lookups). */
+function requireRow<T>(row: T | undefined, label: string): T {
+	if (!row) {
+		throw new Error(`seedDatabase: seeded row not found: ${label}`);
+	}
+	return row;
+}
+
+interface RawSeedRows {
+	roleRows: Role[];
+	permissionRows: Permission[];
+	userRows: User[];
+	employeeRows: Employee[];
+	doctorRows: SeededDoctor[];
+	insuranceCompanyRows: InsuranceCompany[];
+	patientRows: Patient[];
+	patientHistoryRows: PatientHistory[];
+	warehouseRows: Warehouse[];
+	drugCardRows: DrugCard[];
+	drugShipmentRows: DrugShipment[];
+	shipmentPriceRows: ShipmentPrice[];
+	drugTransactionRows: DrugTransaction[];
+	continuousDrugUsage: DrugUsage;
+	completedDrugUsage: DrugUsage;
+	newDrugUsage: DrugUsage;
+	priceListRows: PriceList[];
+	serviceRows: Service[];
+	servicePriceRows: ServicePrice[];
+	serviceDrugRows: ServiceDrug[];
+	activePatientServiceRows: ActivePatientService[];
+	billRows: Bill[];
+	billDetailRows: BillDetail[];
+	medicalSupplyRows: MedicalSupply[];
+	medicalSupplyShipmentRows: MedicalSupplyShipment[];
+	medicalSupplyTransactionRows: MedicalSupplyTransaction[];
+}
+
+/**
+ * Assembles the raw `RETURNING *` rows from the per-domain seed helpers
+ * into the named fixture object. Every named key is resolved by its
+ * natural key (name / username / feature_name / foreign-key pair), never
+ * by array position, so INSERT order cannot silently rebind a fixture.
+ */
+function buildNamedFixtures(raw: RawSeedRows): TestData {
+	const roles: RoleFixtures = {
+		admin: requireRow(
+			raw.roleRows.find((r) => r.name === "Admin"),
+			"role Admin"
+		),
+		user: requireRow(
+			raw.roleRows.find((r) => r.name === "User"),
+			"role User"
+		),
+		limitedUser: requireRow(
+			raw.roleRows.find((r) => r.name === "Limited User"),
+			"role Limited User"
+		),
+		system: requireRow(
+			raw.roleRows.find((r) => r.name === "System"),
+			"role System"
+		),
+		all: raw.roleRows,
+		byName: (name) => raw.roleRows.find((r) => r.name === name)
+	};
+
+	const permissionsByName = {} as Record<PermissionFeature, Permission>;
+	for (const feature of PERMISSION_FEATURES) {
+		permissionsByName[feature] = requireRow(
+			raw.permissionRows.find((p) => p.feature_name === feature),
+			`permission ${feature}`
+		);
+	}
+	const permissions: PermissionFixtures = {
+		byName: permissionsByName,
+		all: raw.permissionRows,
+		byFeatureName: (name) =>
+			raw.permissionRows.find((p) => p.feature_name === name)
+	};
+
+	const users: UserFixtures = {
+		admin: requireRow(
+			raw.userRows.find((u) => u.username === "admin"),
+			"user admin"
+		),
+		user: requireRow(
+			raw.userRows.find((u) => u.username === "user"),
+			"user user"
+		),
+		limited: requireRow(
+			raw.userRows.find((u) => u.username === "limited"),
+			"user limited"
+		),
+		system: requireRow(
+			raw.userRows.find((u) => u.username === "system"),
+			"user system"
+		),
+		all: raw.userRows,
+		byUsername: (username) =>
+			raw.userRows.find((u) => u.username === username)
+	};
+
+	const employees: EmployeeFixtures = {
+		johnSmith: requireRow(
+			raw.employeeRows.find((e) => e.name === "Dr. John Smith"),
+			"employee Dr. John Smith"
+		),
+		sarahJohnson: requireRow(
+			raw.employeeRows.find((e) => e.name === "Dr. Sarah Johnson"),
+			"employee Dr. Sarah Johnson"
+		),
+		maryBrown: requireRow(
+			raw.employeeRows.find((e) => e.name === "Nurse Mary Brown"),
+			"employee Nurse Mary Brown"
+		),
+		jamesWilson: requireRow(
+			raw.employeeRows.find((e) => e.name === "Nurse James Wilson"),
+			"employee Nurse James Wilson"
+		),
+		janeDoe: requireRow(
+			raw.employeeRows.find((e) => e.name === "Admin Jane Doe"),
+			"employee Admin Jane Doe"
+		),
+		all: raw.employeeRows,
+		byName: (name) => raw.employeeRows.find((e) => e.name === name)
+	};
+
+	const doctors: DoctorFixtures = {
+		johnSmith: requireRow(
+			raw.doctorRows.find(
+				(d) => d.doctor_id === employees.johnSmith.employee_id
+			),
+			"doctor for Dr. John Smith"
+		),
+		sarahJohnson: requireRow(
+			raw.doctorRows.find(
+				(d) => d.doctor_id === employees.sarahJohnson.employee_id
+			),
+			"doctor for Dr. Sarah Johnson"
+		),
+		all: raw.doctorRows,
+		byEmployeeId: (employeeId) =>
+			raw.doctorRows.find((d) => d.doctor_id === employeeId)
+	};
+
+	const insuranceCompanies: InsuranceCompanyFixtures = {
+		medicare: requireRow(
+			raw.insuranceCompanyRows.find(
+				(c) => c.name === "MediCare Insurance"
+			),
+			"insurance company MediCare Insurance"
+		),
+		healthFirst: requireRow(
+			raw.insuranceCompanyRows.find((c) => c.name === "HealthFirst"),
+			"insurance company HealthFirst"
+		),
+		all: raw.insuranceCompanyRows,
+		byName: (name) => raw.insuranceCompanyRows.find((c) => c.name === name)
+	};
+
+	const patients: PatientFixtures = {
+		johnPatient: requireRow(
+			raw.patientRows.find((p) => p.name === "John Patient"),
+			"patient John Patient"
+		),
+		bobJohnson: requireRow(
+			raw.patientRows.find((p) => p.name === "Bob Johnson"),
+			"patient Bob Johnson"
+		),
+		sarahInsurance: requireRow(
+			raw.patientRows.find((p) => p.name === "Sarah Insurance"),
+			"patient Sarah Insurance"
+		),
+		all: raw.patientRows,
+		byName: (name) => raw.patientRows.find((p) => p.name === name)
+	};
+
+	const patientHistories: PatientHistoryFixtures = {
+		johnPatient: requireRow(
+			raw.patientHistoryRows.find(
+				(h) => h.patient_id === patients.johnPatient.patient_id
+			),
+			"patient history for John Patient"
+		),
+		bobJohnson: requireRow(
+			raw.patientHistoryRows.find(
+				(h) => h.patient_id === patients.bobJohnson.patient_id
+			),
+			"patient history for Bob Johnson"
+		),
+		all: raw.patientHistoryRows,
+		byPatientId: (patientId) =>
+			raw.patientHistoryRows.find((h) => h.patient_id === patientId)
+	};
+
+	const warehouses: WarehouseFixtures = {
+		mainWarehouse: requireRow(
+			raw.warehouseRows.find((w) => w.name === "Main Warehouse"),
+			"warehouse Main Warehouse"
+		),
+		emergencyStorage: requireRow(
+			raw.warehouseRows.find((w) => w.name === "Emergency Storage"),
+			"warehouse Emergency Storage"
+		),
+		all: raw.warehouseRows,
+		byName: (name) => raw.warehouseRows.find((w) => w.name === name)
+	};
+
+	const drugCards: DrugCardFixtures = {
+		paracetamol: requireRow(
+			raw.drugCardRows.find((d) => d.name === "Paracetamol"),
+			"drug card Paracetamol"
+		),
+		insulin: requireRow(
+			raw.drugCardRows.find((d) => d.name === "Insulin"),
+			"drug card Insulin"
+		),
+		aspirin: requireRow(
+			raw.drugCardRows.find((d) => d.name === "Aspirin"),
+			"drug card Aspirin"
+		),
+		all: raw.drugCardRows,
+		byName: (name) => raw.drugCardRows.find((d) => d.name === name)
+	};
+
+	const drugShipments: DrugShipmentFixtures = {
+		paracetamolMainWarehouse: requireRow(
+			raw.drugShipmentRows.find(
+				(s) =>
+					s.drug_id === drugCards.paracetamol.drug_id &&
+					s.warehouse_id === warehouses.mainWarehouse.warehouse_id
+			),
+			"paracetamol shipment in Main Warehouse"
+		),
+		insulinEmergencyWarehouse: requireRow(
+			raw.drugShipmentRows.find(
+				(s) =>
+					s.drug_id === drugCards.insulin.drug_id &&
+					s.warehouse_id === warehouses.emergencyStorage.warehouse_id
+			),
+			"insulin shipment in Emergency Storage"
+		),
+		paracetamolEmergencyWarehouse: requireRow(
+			raw.drugShipmentRows.find(
+				(s) =>
+					s.drug_id === drugCards.paracetamol.drug_id &&
+					s.warehouse_id === warehouses.emergencyStorage.warehouse_id
+			),
+			"paracetamol shipment in Emergency Storage"
+		),
+		all: raw.drugShipmentRows,
+		byDrugAndWarehouse: (drugId, warehouseId) =>
+			raw.drugShipmentRows.find(
+				(s) => s.drug_id === drugId && s.warehouse_id === warehouseId
+			)
+	};
+
+	const shipmentPrices: ShipmentPriceFixtures = {
+		all: raw.shipmentPriceRows,
+		byShipmentAndPriceList: (shipmentId, pricelistId) =>
+			raw.shipmentPriceRows.find(
+				(p) =>
+					p.shipment_id === shipmentId && p.pricelist_id === pricelistId
+			)
+	};
+
+	const drugTransactions: DrugTransactionFixtures = {
+		paracetamolPatient: requireRow(
+			raw.drugTransactionRows.find(
+				(t) =>
+					t.shipment_id ===
+						drugShipments.paracetamolMainWarehouse.shipment_id &&
+					t.transaction_type === "patient"
+			),
+			"paracetamol patient transaction"
+		),
+		insulinOutside: requireRow(
+			raw.drugTransactionRows.find(
+				(t) =>
+					t.shipment_id ===
+						drugShipments.insulinEmergencyWarehouse.shipment_id &&
+					t.transaction_type === "outside"
+			),
+			"insulin outside transaction"
+		),
+		all: raw.drugTransactionRows,
+		byShipmentAndType: (shipmentId, transactionType) =>
+			raw.drugTransactionRows.find(
+				(t) =>
+					t.shipment_id === shipmentId &&
+					t.transaction_type === transactionType
+			)
+	};
+
+	const drugUsages: DrugUsageFixtures = {
+		continuous: raw.continuousDrugUsage,
+		completed: raw.completedDrugUsage,
+		newlyPrescribed: raw.newDrugUsage,
+		all: [raw.continuousDrugUsage, raw.completedDrugUsage, raw.newDrugUsage]
+	};
+
+	const priceLists: PriceListFixtures = {
+		standard: requireRow(
+			raw.priceListRows.find((p) => p.name === "Standard"),
+			"price list Standard"
+		),
+		vip: requireRow(
+			raw.priceListRows.find((p) => p.name === "VIP"),
+			"price list VIP"
+		),
+		insurance: requireRow(
+			raw.priceListRows.find((p) => p.name === "Insurance"),
+			"price list Insurance"
+		),
+		all: raw.priceListRows,
+		byName: (name) => raw.priceListRows.find((p) => p.name === name)
+	};
+
+	const services: ServiceFixtures = {
+		roomService: requireRow(
+			raw.serviceRows.find((s) => s.name === "Room Service"),
+			"service Room Service"
+		),
+		medicalCheck: requireRow(
+			raw.serviceRows.find((s) => s.name === "Medical Check"),
+			"service Medical Check"
+		),
+		monitoring: requireRow(
+			raw.serviceRows.find((s) => s.name === "Monitoring"),
+			"service Monitoring"
+		),
+		icuCare: requireRow(
+			raw.serviceRows.find((s) => s.name === "ICU Care"),
+			"service ICU Care"
+		),
+		all: raw.serviceRows,
+		byName: (name) => raw.serviceRows.find((s) => s.name === name)
+	};
+
+	const servicePrices: ServicePriceFixtures = {
+		all: raw.servicePriceRows,
+		byServiceAndPriceList: (serviceId, pricelistId) =>
+			raw.servicePriceRows.find(
+				(p) =>
+					p.service_id === serviceId && p.pricelist_id === pricelistId
+			)
+	};
+
+	const serviceDrugs: ServiceDrugFixtures = {
+		paracetamol: requireRow(
+			raw.serviceDrugRows.find(
+				(d) => d.drug_id === drugCards.paracetamol.drug_id
+			),
+			"monitoring service drug Paracetamol"
+		),
+		insulin: requireRow(
+			raw.serviceDrugRows.find(
+				(d) => d.drug_id === drugCards.insulin.drug_id
+			),
+			"monitoring service drug Insulin"
+		),
+		aspirin: requireRow(
+			raw.serviceDrugRows.find(
+				(d) => d.drug_id === drugCards.aspirin.drug_id
+			),
+			"monitoring service drug Aspirin"
+		),
+		all: raw.serviceDrugRows,
+		byDrugId: (drugId) =>
+			raw.serviceDrugRows.find((d) => d.drug_id === drugId)
+	};
+
+	const activePatientServices: ActivePatientServiceFixtures = {
+		johnRoomService: requireRow(
+			raw.activePatientServiceRows.find(
+				(a) =>
+					a.patient_id === patients.johnPatient.patient_id &&
+					a.service_id === services.roomService.service_id
+			),
+			"John Patient Room Service"
+		),
+		johnMonitoringService: requireRow(
+			raw.activePatientServiceRows.find(
+				(a) =>
+					a.patient_id === patients.johnPatient.patient_id &&
+					a.service_id === services.monitoring.service_id
+			),
+			"John Patient Monitoring service"
+		),
+		bobMedicalCheckService: requireRow(
+			raw.activePatientServiceRows.find(
+				(a) =>
+					a.patient_id === patients.bobJohnson.patient_id &&
+					a.service_id === services.medicalCheck.service_id
+			),
+			"Bob Johnson Medical Check service"
+		),
+		all: raw.activePatientServiceRows,
+		byPatientAndService: (patientId, serviceId) =>
+			raw.activePatientServiceRows.find(
+				(a) => a.patient_id === patientId && a.service_id === serviceId
+			)
+	};
+
+	const bills: BillFixtures = {
+		johnsBill: requireRow(
+			raw.billRows.find(
+				(b) => b.patient_id === patients.johnPatient.patient_id
+			),
+			"bill for John Patient"
+		),
+		bobsBill: requireRow(
+			raw.billRows.find(
+				(b) => b.patient_id === patients.bobJohnson.patient_id
+			),
+			"bill for Bob Johnson"
+		),
+		all: raw.billRows,
+		byPatientId: (patientId) =>
+			raw.billRows.find((b) => b.patient_id === patientId)
+	};
+
+	const billDetails: BillDetailFixtures = {
+		johnIcuService: requireRow(
+			raw.billDetailRows.find(
+				(b) =>
+					b.bill_id === bills.johnsBill.bill_id &&
+					b.service_id === services.icuCare.service_id
+			),
+			"John bill ICU service detail"
+		),
+		johnParacetamolShipment: requireRow(
+			raw.billDetailRows.find(
+				(b) =>
+					b.bill_id === bills.johnsBill.bill_id &&
+					b.drug_shipment_id ===
+						drugShipments.paracetamolMainWarehouse.shipment_id
+			),
+			"John bill paracetamol shipment detail"
+		),
+		bobMedicalCheck: requireRow(
+			raw.billDetailRows.find(
+				(b) =>
+					b.bill_id === bills.bobsBill.bill_id &&
+					b.service_id === services.medicalCheck.service_id
+			),
+			"Bob bill Medical Check detail"
+		),
+		all: raw.billDetailRows
+	};
+
+	const medicalSupplies: MedicalSupplyFixtures = {
+		disposableSyringe: requireRow(
+			raw.medicalSupplyRows.find(
+				(s) => s.name === "Disposable Syringe 5ml"
+			),
+			"medical supply Disposable Syringe 5ml"
+		),
+		eyeDrops: requireRow(
+			raw.medicalSupplyRows.find((s) => s.name === "Eye Drops 10ml"),
+			"medical supply Eye Drops 10ml"
+		),
+		all: raw.medicalSupplyRows,
+		byName: (name) => raw.medicalSupplyRows.find((s) => s.name === name)
+	};
+
+	const medicalSupplyShipments: MedicalSupplyShipmentFixtures = {
+		syringeMainWarehouse: requireRow(
+			raw.medicalSupplyShipmentRows.find(
+				(s) =>
+					s.supply_id === medicalSupplies.disposableSyringe.supply_id &&
+					s.warehouse_id === warehouses.mainWarehouse.warehouse_id
+			),
+			"syringe shipment in Main Warehouse"
+		),
+		eyeDropsEmergencyWarehouse: requireRow(
+			raw.medicalSupplyShipmentRows.find(
+				(s) =>
+					s.supply_id === medicalSupplies.eyeDrops.supply_id &&
+					s.warehouse_id === warehouses.emergencyStorage.warehouse_id
+			),
+			"eye drops shipment in Emergency Storage"
+		),
+		all: raw.medicalSupplyShipmentRows,
+		bySupplyAndWarehouse: (supplyId, warehouseId) =>
+			raw.medicalSupplyShipmentRows.find(
+				(s) => s.supply_id === supplyId && s.warehouse_id === warehouseId
+			)
+	};
+
+	const medicalSupplyTransactions: MedicalSupplyTransactionFixtures = {
+		syringePatient: requireRow(
+			raw.medicalSupplyTransactionRows.find(
+				(t) =>
+					t.shipment_id ===
+						medicalSupplyShipments.syringeMainWarehouse.shipment_id &&
+					t.transaction_type === "patient"
+			),
+			"syringe patient transaction"
+		),
+		eyeDropsOutside: requireRow(
+			raw.medicalSupplyTransactionRows.find(
+				(t) =>
+					t.shipment_id ===
+						medicalSupplyShipments.eyeDropsEmergencyWarehouse
+							.shipment_id &&
+					t.transaction_type === "outside"
+			),
+			"eye drops outside transaction"
+		),
+		eyeDropsCheck: requireRow(
+			raw.medicalSupplyTransactionRows.find(
+				(t) =>
+					t.shipment_id ===
+						medicalSupplyShipments.eyeDropsEmergencyWarehouse
+							.shipment_id &&
+					t.transaction_type === "check"
+			),
+			"eye drops check transaction"
+		),
+		all: raw.medicalSupplyTransactionRows,
+		byShipmentAndType: (shipmentId, transactionType) =>
+			raw.medicalSupplyTransactionRows.find(
+				(t) =>
+					t.shipment_id === shipmentId &&
+					t.transaction_type === transactionType
+			)
+	};
+
+	return {
+		roles,
+		permissions,
+		users,
+		employees,
+		doctors,
+		insuranceCompanies,
+		patients,
+		patientHistories,
+		warehouses,
+		drugCards,
+		drugShipments,
+		shipmentPrices,
+		drugTransactions,
+		drugUsages,
+		priceLists,
+		services,
+		servicePrices,
+		serviceDrugs,
+		activePatientServices,
+		bills,
+		billDetails,
+		medicalSupplies,
+		medicalSupplyShipments,
+		medicalSupplyTransactions
+	};
 }
 
 export const dbHelper = {
@@ -59,8 +856,8 @@ export const dbHelper = {
 	},
 	// Core System Tables
 	async seedRoles(): Promise<Role[]> {
-		// The System (automation) role is appended LAST so the existing
-		// roles[0..2] indices used across the specs stay valid.
+		// Specs address roles by name (`roles.admin`, `roles.system`, ...),
+		// so the System (automation) role's position here does not matter.
 		const result = await query(`
             INSERT INTO Role (name, is_system) VALUES 
             ('Admin', FALSE), ('User', FALSE), ('Limited User', FALSE),
@@ -71,24 +868,32 @@ export const dbHelper = {
 	},
 
 	async seedPermissions(): Promise<Permission[]> {
+		// Exactly the 20 production permissions, in the production seed
+		// order (migrations `20261213170807-seed-baseline-data` up.sql /
+		// setUpDatabase.ts). The previous list had 17 entries with a
+		// duplicate `manage_employees` and was missing `manage_supplies`,
+		// `manage_shipments`, `manage_insurance` and `view_reports`.
 		const result = await query(`
-            INSERT INTO Permission (feature_name, description) VALUES 
+            INSERT INTO Permission (feature_name, description) VALUES
 			('view_dashboard', 'Can view admin dashboard and statistics'),
             ('manage_patients', 'Can manage patient records'),
 			('view_patients', 'Can view patient records'),
             ('manage_services', 'Can manage services'),
             ('manage_billing', 'Can manage billing'),
             ('manage_pharmacy', 'Can manage pharmacy'),
+            ('manage_supplies', 'Can manage medical supplies and inventory'),
+            ('manage_shipments', 'Can manage/edit shipments'),
+            ('manage_insurance', 'Can manage insurance companies and their payments'),
             ('manage_employees', 'Can manage employees'),
 			('view_vault', 'Can view vault details'),
-			('manage_vault', 'Can add manual payments to vault'),
+			('manage_vault', 'Can manage vault and add vault payments'),
             ('manage_reports', 'Can access reports'),
             ('manage_settings', 'Can manage system settings'),
 			('manage_users', 'Can manage users'),
 			('manage_prices', 'Can manage price lists'),
-			('manage_employees', 'Can manage employees'),
 			('manage_payments', 'Can manage employee payments'),
 			('manage_clocking', 'Can manage employee clock-in/out'),
+			('view_reports', 'Can view facility reports'),
             ('view_only', 'Can only view records')
             RETURNING *;
         `);
@@ -634,190 +1439,298 @@ export const dbHelper = {
 			await this.ensureAdminSchema();
 			await query("BEGIN");
 
-			// Seed core system tables
-			const roles = await this.seedRoles();
-			const permissions = await this.seedPermissions();
+			// Seed core system tables. Every row another step depends on
+			// is resolved by its natural name, never by position.
+			const roleRows = await this.seedRoles();
+			const adminRole = requireRow(
+				roleRows.find((r) => r.name === "Admin"),
+				"role Admin"
+			);
+			const userRole = requireRow(
+				roleRows.find((r) => r.name === "User"),
+				"role User"
+			);
+			const limitedUserRole = requireRow(
+				roleRows.find((r) => r.name === "Limited User"),
+				"role Limited User"
+			);
+			const permissionRows = await this.seedPermissions();
+			const permissionByFeature = (feature: string) =>
+				requireRow(
+					permissionRows.find((p) => p.feature_name === feature),
+					`permission ${feature}`
+				);
 			const permissionIds: Permission["permission_id"][] =
-				permissions.map((p) => p.permission_id);
-			await this.seedRolePermissions(roles[0].role_id, permissionIds);
-			await this.seedRolePermissions(roles[1].role_id, [
-				permissionIds[0],
-				permissionIds[1],
-				permissionIds[3],
-				permissionIds[4]
+				permissionRows.map((p) => p.permission_id);
+			await this.seedRolePermissions(adminRole.role_id, permissionIds);
+			await this.seedRolePermissions(userRole.role_id, [
+				permissionByFeature("view_dashboard").permission_id,
+				permissionByFeature("manage_patients").permission_id,
+				permissionByFeature("manage_services").permission_id,
+				permissionByFeature("manage_billing").permission_id
 			]);
-			const users = await this.seedUsers(
-				roles[0].role_id,
-				roles[1].role_id,
-				roles[2].role_id
+			const userRows = await this.seedUsers(
+				adminRole.role_id,
+				userRole.role_id,
+				limitedUserRole.role_id
+			);
+			const adminUser = requireRow(
+				userRows.find((u) => u.username === "admin"),
+				"user admin"
 			);
 
 			// Seed employee-related tables
-			const employees = await this.seedEmployees();
-			const doctors = await this.seedDoctors([
-				employees[0].employee_id,
-				employees[1].employee_id
+			const employeeRows = await this.seedEmployees();
+			const employeeByName = (name: string) =>
+				requireRow(
+					employeeRows.find((e) => e.name === name),
+					`employee ${name}`
+				);
+			const johnSmithEmployee = employeeByName("Dr. John Smith");
+			const sarahJohnsonEmployee = employeeByName("Dr. Sarah Johnson");
+			const maryBrownEmployee = employeeByName("Nurse Mary Brown");
+			const jamesWilsonEmployee = employeeByName("Nurse James Wilson");
+			const doctorRows = await this.seedDoctors([
+				johnSmithEmployee.employee_id,
+				sarahJohnsonEmployee.employee_id
 			]);
+			const sarahJohnsonDoctor = requireRow(
+				doctorRows.find(
+					(d) => d.doctor_id === sarahJohnsonEmployee.employee_id
+				),
+				"doctor for Dr. Sarah Johnson"
+			);
 
 			await this.seedEmployeePayments(
-				[employees[0].employee_id, employees[2].employee_id],
-				users[0].user_id
+				[johnSmithEmployee.employee_id, maryBrownEmployee.employee_id],
+				adminUser.user_id
 			);
 
 			await this.seedEmployeeClockIns([
-				employees[2].employee_id,
-				employees[3].employee_id
+				maryBrownEmployee.employee_id,
+				jamesWilsonEmployee.employee_id
 			]);
 
 			// Seed patient-related tables
-			const insuranceCompanies = await this.seedInsuranceCompanies();
-			const patients: Patient[] = await this.seedPatients(
-				doctors[1].doctor_id,
-				insuranceCompanies[0].insurance_id,
-				users[0].user_id
+			const insuranceCompanyRows = await this.seedInsuranceCompanies();
+			const medicareInsurance = requireRow(
+				insuranceCompanyRows.find(
+					(c) => c.name === "MediCare Insurance"
+				),
+				"insurance company MediCare Insurance"
+			);
+			const patientRows: Patient[] = await this.seedPatients(
+				sarahJohnsonDoctor.doctor_id,
+				medicareInsurance.insurance_id,
+				adminUser.user_id
+			);
+			const johnPatient = requireRow(
+				patientRows.find((p) => p.name === "John Patient"),
+				"patient John Patient"
+			);
+			const bobJohnsonPatient = requireRow(
+				patientRows.find((p) => p.name === "Bob Johnson"),
+				"patient Bob Johnson"
 			);
 
-			const patientHistories = await this.seedPatientHistory(
-				patients.map((p) => p.patient_id)
+			const patientHistoryRows = await this.seedPatientHistory(
+				patientRows.map((p) => p.patient_id)
 			);
 
 			await this.seedPatientDoctors(
-				patients[0].patient_id,
-				doctors.map((d) => d.doctor_id)
+				johnPatient.patient_id,
+				doctorRows.map((d) => d.doctor_id)
 			);
 
 			// Seed pharmacy-related tables
-			const priceLists = await this.seedPriceLists();
-			const warehouses = await this.seedWarehouses();
-			const drugCards = await this.seedDrugCards(users[0].user_id);
-
-			const drugShipments = await this.seedDrugShipments(
-				drugCards.map((d) => d.drug_id),
-				warehouses.map((w) => w.warehouse_id),
-				users[0].user_id
+			const priceListRows = await this.seedPriceLists();
+			const warehouseRows = await this.seedWarehouses();
+			const mainWarehouse = requireRow(
+				warehouseRows.find((w) => w.name === "Main Warehouse"),
+				"warehouse Main Warehouse"
+			);
+			const emergencyStorage = requireRow(
+				warehouseRows.find((w) => w.name === "Emergency Storage"),
+				"warehouse Emergency Storage"
+			);
+			const drugCardRows = await this.seedDrugCards(adminUser.user_id);
+			const paracetamolCard = requireRow(
+				drugCardRows.find((d) => d.name === "Paracetamol"),
+				"drug card Paracetamol"
+			);
+			const insulinCard = requireRow(
+				drugCardRows.find((d) => d.name === "Insulin"),
+				"drug card Insulin"
 			);
 
-			const specificDrugId = drugCards[0].drug_id;
-
-			const shipmentPrices = await this.seedShipmentPrices(
-				drugShipments,
-				priceLists,
-				specificDrugId
+			const drugShipmentRows = await this.seedDrugShipments(
+				drugCardRows.map((d) => d.drug_id),
+				warehouseRows.map((w) => w.warehouse_id),
+				adminUser.user_id
+			);
+			const shipmentByDrugAndWarehouse = (
+				drugId: number,
+				warehouseId: number
+			) =>
+				requireRow(
+					drugShipmentRows.find(
+						(s) =>
+							s.drug_id === drugId &&
+							s.warehouse_id === warehouseId
+					),
+					`drug shipment drug ${drugId} warehouse ${warehouseId}`
+				);
+			const paracetamolMainShipment = shipmentByDrugAndWarehouse(
+				paracetamolCard.drug_id,
+				mainWarehouse.warehouse_id
+			);
+			const insulinEmergencyShipment = shipmentByDrugAndWarehouse(
+				insulinCard.drug_id,
+				emergencyStorage.warehouse_id
 			);
 
-			const drugTransactions = await this.seedDrugTransactions(
-				drugShipments.map((s) => s.shipment_id),
-				users[0].user_id
+			const shipmentPriceRows = await this.seedShipmentPrices(
+				drugShipmentRows,
+				priceListRows,
+				paracetamolCard.drug_id
 			);
 
-			const drugUsages = [];
+			const drugTransactionRows = await this.seedDrugTransactions(
+				drugShipmentRows.map((s) => s.shipment_id),
+				adminUser.user_id
+			);
+			const transactionByShipmentAndType = (
+				shipmentId: number,
+				transactionType: string
+			) =>
+				requireRow(
+					drugTransactionRows.find(
+						(t) =>
+							t.shipment_id === shipmentId &&
+							t.transaction_type === transactionType
+					),
+					`drug transaction shipment ${shipmentId} type ${transactionType}`
+				);
+			const paracetamolPatientTransaction =
+				transactionByShipmentAndType(
+					paracetamolMainShipment.shipment_id,
+					"patient"
+				);
+			const insulinOutsideTransaction = transactionByShipmentAndType(
+				insulinEmergencyShipment.shipment_id,
+				"outside"
+			);
 
 			// Create a usage for an obligatory continuous drug with remaining quantity
 			const continuousDrugUsage = await this.seedDrugUsage(
-				patients[0].patient_id,
-				drugCards[0].drug_id,
-				drugTransactions[1].transaction_id,
+				johnPatient.patient_id,
+				paracetamolCard.drug_id,
+				insulinOutsideTransaction.transaction_id,
 				50, // remaining quantity in smaller units
 				new Date(Date.now() - 24 * 60 * 60 * 1000) // last administered 24 hours ago
 			);
-			drugUsages.push(continuousDrugUsage);
 
 			// Create a usage for a completed drug course
 			const completedDrugUsage = await this.seedDrugUsage(
-				patients[0].patient_id,
-				drugCards[1].drug_id,
-				drugTransactions[1].transaction_id,
+				johnPatient.patient_id,
+				insulinCard.drug_id,
+				insulinOutsideTransaction.transaction_id,
 				0, // no remaining quantity
 				new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // last administered a week ago
 			);
-			drugUsages.push(completedDrugUsage);
 
 			// Create a usage for a newly prescribed drug
 			const newDrugUsage = await this.seedDrugUsage(
-				patients[1].patient_id,
-				drugCards[0].drug_id,
-				drugTransactions[0].transaction_id,
+				bobJohnsonPatient.patient_id,
+				paracetamolCard.drug_id,
+				paracetamolPatientTransaction.transaction_id,
 				100, // full quantity remaining
 				undefined // not yet administered
 			);
-			drugUsages.push(newDrugUsage);
 
 			// Seed service-related tables
-			const services = await this.seedServices();
-			const servicePrices = await this.seedServicePrices(
-				services,
-				priceLists
+			const serviceRows = await this.seedServices();
+			const monitoringService = requireRow(
+				serviceRows.find((s) => s.name === "Monitoring"),
+				"service Monitoring"
+			);
+			const servicePriceRows = await this.seedServicePrices(
+				serviceRows,
+				priceListRows
 			);
 
-			const serviceDrugs = await this.seedServiceDrugs(
-				services[2].service_id,
-				drugCards.map((d) => d.drug_id)
+			const serviceDrugRows = await this.seedServiceDrugs(
+				monitoringService.service_id,
+				drugCardRows.map((d) => d.drug_id)
 			);
 
-			const activePatientServices = await this.seedActivePatientServices(
-				patients.map((p) => p.patient_id),
-				services.map((s) => s.service_id)
-			);
+			const activePatientServiceRows =
+				await this.seedActivePatientServices(
+					patientRows.map((p) => p.patient_id),
+					serviceRows.map((s) => s.service_id)
+				);
 
 			// Seed billing-related tables
-			const bills = await this.seedBills(
-				patients.map((p) => p.patient_id),
-				users[0].user_id
+			const billRows = await this.seedBills(
+				patientRows.map((p) => p.patient_id),
+				adminUser.user_id
 			);
 
-			const billDetails = await this.seedBillDetails(
-				bills.map((b) => b.bill_id),
-				services.map((s) => s.service_id),
-				drugShipments.map((s) => s.shipment_id),
-				activePatientServices.map((s) => s.active_service_id)
+			const billDetailRows = await this.seedBillDetails(
+				billRows.map((b) => b.bill_id),
+				serviceRows.map((s) => s.service_id),
+				drugShipmentRows.map((s) => s.shipment_id),
+				activePatientServiceRows.map((s) => s.active_service_id)
 			);
 
 			// Seed medical supply tables
-			const medicalSupplies = await this.seedMedicalSupplies(
-				users[0].user_id
+			const medicalSupplyRows = await this.seedMedicalSupplies(
+				adminUser.user_id
 			);
 
-			const medicalSupplyShipments =
+			const medicalSupplyShipmentRows =
 				await this.seedMedicalSupplyShipments(
-					medicalSupplies.map((s) => s.supply_id),
-					warehouses.map((w) => w.warehouse_id),
-					users[0].user_id
+					medicalSupplyRows.map((s) => s.supply_id),
+					warehouseRows.map((w) => w.warehouse_id),
+					adminUser.user_id
 				);
 
-			const medicalSupplyTransactions =
+			const medicalSupplyTransactionRows =
 				await this.seedMedicalSupplyTransactions(
-					medicalSupplyShipments.map((s) => s.shipment_id),
-					users[0].user_id
+					medicalSupplyShipmentRows.map((s) => s.shipment_id),
+					adminUser.user_id
 				);
 
 			await query("COMMIT");
 
-			return {
-				roles,
-				permissions,
-				users,
-				employees,
-				doctors,
-				insuranceCompanies,
-				patients,
-				patientHistories,
-				warehouses,
-				drugCards,
-				drugShipments,
-				shipmentPrices,
-				drugTransactions,
-				drugUsages,
-				medicalSupplies,
-				medicalSupplyShipments,
-				medicalSupplyTransactions,
-				priceLists,
-				services,
-				servicePrices,
-				serviceDrugs: serviceDrugs, // This would be populated if you want to track service-drug associations
-				activePatientServices,
-				bills,
-				billDetails
-			};
+			return buildNamedFixtures({
+				roleRows,
+				permissionRows,
+				userRows,
+				employeeRows,
+				doctorRows,
+				insuranceCompanyRows,
+				patientRows,
+				patientHistoryRows,
+				warehouseRows,
+				drugCardRows,
+				drugShipmentRows,
+				shipmentPriceRows,
+				drugTransactionRows,
+				continuousDrugUsage,
+				completedDrugUsage,
+				newDrugUsage,
+				priceListRows,
+				serviceRows,
+				servicePriceRows,
+				serviceDrugRows,
+				activePatientServiceRows,
+				billRows,
+				billDetailRows,
+				medicalSupplyRows,
+				medicalSupplyShipmentRows,
+				medicalSupplyTransactionRows
+			});
 		} catch (error) {
 			await query("ROLLBACK");
 			console.error("Error seeding database:", error);

@@ -34,7 +34,7 @@ describe("UserController", () => {
 				body: {
 					username: "newuser",
 					password: "password123",
-					role_id: insertedData.roles[0].role_id
+					role_id: insertedData.roles.admin.role_id
 				}
 			};
 
@@ -63,7 +63,7 @@ describe("UserController", () => {
 		it("should update valid user", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.users[1].user_id.toString()
+					id: insertedData.users.user.user_id.toString()
 				},
 				body: {
 					username: "updateduser"
@@ -97,7 +97,7 @@ describe("UserController", () => {
 		it("should delete existing user", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.users[1].user_id.toString()
+					id: insertedData.users.user.user_id.toString()
 				}
 			};
 
@@ -123,7 +123,7 @@ describe("UserController", () => {
 		it("should return existing user", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.users[0].user_id.toString()
+					id: insertedData.users.admin.user_id.toString()
 				}
 			};
 
@@ -166,7 +166,7 @@ describe("UserController", () => {
 
 		it("should filter by roleId", async () => {
 			mockRequest = {
-				query: { roleId: String(insertedData.roles[0].role_id) }
+				query: { roleId: String(insertedData.roles.admin.role_id) }
 			};
 
 			await userController.getAllUsers(mockRequest, mockResponse);
@@ -174,14 +174,14 @@ describe("UserController", () => {
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(
 				response.data.every(
-					(u: any) => u.role_id === insertedData.roles[0].role_id
+					(u: any) => u.role_id === insertedData.roles.admin.role_id
 				)
 			).toBeTrue();
 		});
 
 		it("should accept the snake_case role_id alias", async () => {
 			mockRequest = {
-				query: { role_id: String(insertedData.roles[0].role_id) }
+				query: { role_id: String(insertedData.roles.admin.role_id) }
 			};
 
 			await userController.getAllUsers(mockRequest, mockResponse);
@@ -213,12 +213,12 @@ describe("UserController", () => {
 
 	describe("updateUser guards", () => {
 		it("should reject changing your own role", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
 
 			mockRequest = {
 				params: { id: String(admin.user_id) },
 				user: { userId: admin.user_id, role: "Admin" },
-				body: { role_id: insertedData.roles[1].role_id }
+				body: { role_id: insertedData.roles.user.role_id }
 			};
 
 			await userController.updateUser(mockRequest, mockResponse);
@@ -231,7 +231,7 @@ describe("UserController", () => {
 		});
 
 		it("should reject deactivating your own account", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
 
 			mockRequest = {
 				params: { id: String(admin.user_id) },
@@ -249,8 +249,8 @@ describe("UserController", () => {
 		});
 
 		it("should reject a non-privileged caller changing is_active", async () => {
-			const plain = insertedData.users.find((u) => u.username === "user")!;
-			const other = insertedData.users.find((u) => u.username === "limited")!;
+			const plain = insertedData.users.all.find((u) => u.username === "user")!;
+			const other = insertedData.users.all.find((u) => u.username === "limited")!;
 
 			mockRequest = {
 				params: { id: String(other.user_id) },
@@ -268,8 +268,8 @@ describe("UserController", () => {
 		});
 
 		it("should reject modifying a system account", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
-			const system = insertedData.users.find((u) => u.username === "system")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
+			const system = insertedData.users.all.find((u) => u.username === "system")!;
 
 			mockRequest = {
 				params: { id: String(system.user_id) },
@@ -287,8 +287,8 @@ describe("UserController", () => {
 		});
 
 		it("should allow an admin to deactivate another user", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
-			const plain = insertedData.users.find((u) => u.username === "user")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
+			const plain = insertedData.users.all.find((u) => u.username === "user")!;
 
 			mockRequest = {
 				params: { id: String(plain.user_id) },
@@ -306,7 +306,7 @@ describe("UserController", () => {
 
 	describe("deleteUser guards", () => {
 		it("should reject deleting your own account", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
 
 			mockRequest = {
 				params: { id: String(admin.user_id) },
@@ -323,8 +323,8 @@ describe("UserController", () => {
 		});
 
 		it("should reject deleting a system account", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
-			const system = insertedData.users.find((u) => u.username === "system")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
+			const system = insertedData.users.all.find((u) => u.username === "system")!;
 
 			mockRequest = {
 				params: { id: String(system.user_id) },
@@ -341,8 +341,8 @@ describe("UserController", () => {
 		});
 
 		it("should map a foreign-key violation to 409 USER_IN_USE", async () => {
-			const admin = insertedData.users.find((u) => u.username === "admin")!;
-			const plain = insertedData.users.find((u) => u.username === "user")!;
+			const admin = insertedData.users.all.find((u) => u.username === "admin")!;
+			const plain = insertedData.users.all.find((u) => u.username === "user")!;
 
 			// Simulate Postgres 23503 without needing a referencing table.
 			spyOn(userModel, "deleteUser").and.rejectWith(

@@ -57,7 +57,7 @@ describe("Auth Middleware", () => {
 		});
 
 		it("should pass a valid token and hydrate the live role", async () => {
-			const admin = seeded.users.find((u) => u.username === "admin")!;
+			const admin = seeded.users.all.find((u) => u.username === "admin")!;
 			const token = sign({
 				userId: admin.user_id,
 				username: "stale-name",
@@ -75,7 +75,7 @@ describe("Auth Middleware", () => {
 		});
 
 		it("should accept the cookie as well as the bearer header", async () => {
-			const admin = seeded.users.find((u) => u.username === "admin")!;
+			const admin = seeded.users.all.find((u) => u.username === "admin")!;
 			const token = sign({ userId: admin.user_id, role: "Admin", permissions: [] });
 
 			mockRequest = { headers: {}, cookies: { auth: token } };
@@ -109,7 +109,7 @@ describe("Auth Middleware", () => {
 		it("should report an expired token as expired, not invalid", async () => {
 			// TokenExpiredError extends JsonWebTokenError, so the branch order
 			// matters — this is the regression guard for that.
-			const admin = seeded.users.find((u) => u.username === "admin")!;
+			const admin = seeded.users.all.find((u) => u.username === "admin")!;
 			const token = jwt.sign(
 				{ userId: admin.user_id, role: "Admin", permissions: [] },
 				process.env.JWT_SECRET || "your-secret-key",
@@ -138,7 +138,7 @@ describe("Auth Middleware", () => {
 		});
 
 		it("should reject a deactivated account", async () => {
-			const plain = seeded.users.find((u) => u.username === "user")!;
+			const plain = seeded.users.all.find((u) => u.username === "user")!;
 			await query('UPDATE "User" SET is_active = FALSE WHERE user_id = $1', [
 				plain.user_id
 			]);

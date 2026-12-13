@@ -70,7 +70,7 @@ describe("DrugTransactionModel", () => {
 	describe("getTransactionById", () => {
 		it("should return transaction with full details", async () => {
 			const result = await drugTransactionModel.getTransactionById(
-				insertedData.drugTransactions[0].transaction_id
+				insertedData.drugTransactions.paracetamolPatient.transaction_id
 			);
 
 			expect(result).not.toBeNull();
@@ -87,7 +87,7 @@ describe("DrugTransactionModel", () => {
 
 		it("should calculate profit correctly for single transaction", async () => {
 			const result = await drugTransactionModel.getTransactionById(
-				insertedData.drugTransactions[0].transaction_id
+				insertedData.drugTransactions.paracetamolPatient.transaction_id
 			);
 
 			const expectedProfit =
@@ -99,7 +99,7 @@ describe("DrugTransactionModel", () => {
 
 	describe("createTransaction", () => {
 		it("should create transaction and update shipment quantity", async () => {
-			const shipment = insertedData.drugShipments[0];
+			const shipment = insertedData.drugShipments.paracetamolMainWarehouse;
 			const initialQuantity = shipment.quantity;
 
 			const transactionData = {
@@ -111,7 +111,7 @@ describe("DrugTransactionModel", () => {
 
 			const result = await drugTransactionModel.createTransaction(
 				transactionData,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			// Verify transaction created
@@ -121,7 +121,7 @@ describe("DrugTransactionModel", () => {
 			);
 			expect(result.quantity).toBe(
 				transactionData.quantity *
-					insertedData.drugCards[0].unit_conversion.ratio
+					insertedData.drugCards.paracetamol.unit_conversion.ratio
 			);
 
 			// Verify shipment quantity updated
@@ -131,12 +131,12 @@ describe("DrugTransactionModel", () => {
 			expect(updatedShipment.quantity).toBe(
 				initialQuantity -
 					transactionData.quantity *
-						insertedData.drugCards[0].unit_conversion.ratio
+						insertedData.drugCards.paracetamol.unit_conversion.ratio
 			);
 		});
 
 		it("should reject transaction with insufficient quantity", async () => {
-			const shipment = insertedData.drugShipments[0];
+			const shipment = insertedData.drugShipments.paracetamolMainWarehouse;
 			const tooLargeQuantity = shipment.quantity + 1;
 
 			const transactionData = {
@@ -149,13 +149,13 @@ describe("DrugTransactionModel", () => {
 			await expectAsync(
 				drugTransactionModel.createTransaction(
 					transactionData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in shipment");
 		});
 
 		it("should leave shipment quantity unchanged on insufficient quantity", async () => {
-			const shipment = insertedData.drugShipments[0];
+			const shipment = insertedData.drugShipments.paracetamolMainWarehouse;
 			const tooLargeQuantity = shipment.quantity + 1;
 			const before = await DrugShipmentModel.getShipmentById(
 				shipment.shipment_id
@@ -169,7 +169,7 @@ describe("DrugTransactionModel", () => {
 						quantity: tooLargeQuantity,
 						price: 150.0
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in shipment");
 
@@ -181,7 +181,7 @@ describe("DrugTransactionModel", () => {
 		});
 
 		it("should reject outside transaction with patient_id without leaking", async () => {
-			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const shipmentId = insertedData.drugShipments.paracetamolMainWarehouse.shipment_id;
 			const countRows = async () =>
 				(
 					await query(
@@ -198,9 +198,9 @@ describe("DrugTransactionModel", () => {
 						transaction_type: "outside" as const,
 						quantity: 1,
 						price: 150.0,
-						patient_id: insertedData.patients[0].patient_id
+						patient_id: insertedData.patients.johnPatient.patient_id
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError(
 				"patient_id must not be set for outside transactions"
@@ -221,7 +221,7 @@ describe("DrugTransactionModel", () => {
 			await expectAsync(
 				drugTransactionModel.createTransaction(
 					transactionData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Shipment not found");
 		});
@@ -261,7 +261,7 @@ describe("DrugTransactionModel", () => {
 		});
 
 		it("should filter by drug", async () => {
-			const filters = { drugId: insertedData.drugCards[0].drug_id };
+			const filters = { drugId: insertedData.drugCards.paracetamol.drug_id };
 
 			const result = await drugTransactionModel.getTransactionsByFilters(
 				filters
@@ -274,7 +274,7 @@ describe("DrugTransactionModel", () => {
 
 		it("should filter by warehouse", async () => {
 			const filters = {
-				warehouseId: insertedData.warehouses[0].warehouse_id
+				warehouseId: insertedData.warehouses.mainWarehouse.warehouse_id
 			};
 
 			const result = await drugTransactionModel.getTransactionsByFilters(
@@ -289,8 +289,8 @@ describe("DrugTransactionModel", () => {
 		it("should handle multiple filters", async () => {
 			const filters = {
 				transactionType: "outside" as const,
-				drugId: insertedData.drugCards[0].drug_id,
-				warehouseId: insertedData.warehouses[0].warehouse_id
+				drugId: insertedData.drugCards.paracetamol.drug_id,
+				warehouseId: insertedData.warehouses.mainWarehouse.warehouse_id
 			};
 
 			const result = await drugTransactionModel.getTransactionsByFilters(
@@ -323,7 +323,7 @@ describe("DrugTransactionModel", () => {
 		it("should calculate summary for filtered transactions", async () => {
 			const filters = {
 				transactionType: "outside" as const,
-				drugId: insertedData.drugCards[0].drug_id
+				drugId: insertedData.drugCards.paracetamol.drug_id
 			};
 
 			const result = await drugTransactionModel.getTransactionSummary(

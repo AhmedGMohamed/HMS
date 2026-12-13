@@ -19,7 +19,7 @@ describe("BillModel updateBill", () => {
 	});
 
 	it("should update allowlisted columns only, ignoring server-managed and crafted keys", async () => {
-		const seeded = insertedData.bills[0];
+		const seeded = insertedData.bills.johnsBill;
 		const payload = {
 			discount: 42,
 			paid_amount: 1200,
@@ -42,7 +42,7 @@ describe("BillModel updateBill", () => {
 	});
 
 	it("should leave the bill untouched when given only non-allowlisted keys", async () => {
-		const seeded = insertedData.bills[0];
+		const seeded = insertedData.bills.johnsBill;
 		const payload = {
 			patient_id: 999999,
 			total_amount: 1,

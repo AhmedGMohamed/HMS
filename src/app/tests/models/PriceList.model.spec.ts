@@ -70,7 +70,7 @@ describe("PriceListModel", () => {
 
 	describe("getPriceListById", () => {
 		it("should return price list by id", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			const result = await priceListModel.getPriceListById(
 				seededList.pricelist_id
@@ -123,7 +123,7 @@ describe("PriceListModel", () => {
 
 			const defaultList = await priceListModel.getDefaultPriceList();
 			expect(defaultList.pricelist_id).toBe(
-				insertedData.priceLists[0].pricelist_id
+				insertedData.priceLists.standard.pricelist_id
 			);
 			expect(await idleInTransactionCount()).toBe(0);
 		});
@@ -131,7 +131,7 @@ describe("PriceListModel", () => {
 
 	describe("updatePriceList", () => {
 		it("should update price list name", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 			const result = await priceListModel.updatePriceList(
 				seededList.pricelist_id,
 				{ name: "Updated Name" }
@@ -141,8 +141,8 @@ describe("PriceListModel", () => {
 		});
 
 		it("should handle default status update", async () => {
-			const list1 = insertedData.priceLists[0];
-			const list2 = insertedData.priceLists[1];
+			const list1 = insertedData.priceLists.standard;
+			const list2 = insertedData.priceLists.vip;
 
 			await priceListModel.updatePriceList(list2.pricelist_id, {
 				is_default: true
@@ -160,7 +160,7 @@ describe("PriceListModel", () => {
 		});
 
 		it("should reject unsetting the default and leave it unchanged", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			await expectAsync(
 				priceListModel.updatePriceList(seededList.pricelist_id, {
@@ -178,7 +178,7 @@ describe("PriceListModel", () => {
 
 	describe("deletePriceList", () => {
 		it("should delete non-default price list", async () => {
-			const seededList = insertedData.priceLists[1];
+			const seededList = insertedData.priceLists.vip;
 
 			await priceListModel.deletePriceList(seededList.pricelist_id);
 
@@ -187,7 +187,7 @@ describe("PriceListModel", () => {
 		});
 
 		it("should not allow deletion of default price list", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			await expectAsync(
 				priceListModel.deletePriceList(seededList.pricelist_id)
@@ -213,7 +213,7 @@ describe("PriceListModel", () => {
 				is_default: false
 			});
 			await priceListModel.setPricesForList(created.pricelist_id, {
-				services: [{ service_id: insertedData.services[0].service_id, price: 123 }]
+				services: [{ service_id: insertedData.services.roomService.service_id, price: 123 }]
 			});
 
 			await expectAsync(
@@ -242,7 +242,7 @@ describe("PriceListModel", () => {
 				name: "Bulk List",
 				is_default: false
 			});
-			const serviceId = insertedData.services[1].service_id;
+			const serviceId = insertedData.services.medicalCheck.service_id;
 
 			const upserted = await priceListModel.setPricesForList(
 				created.pricelist_id,
@@ -264,7 +264,7 @@ describe("PriceListModel", () => {
 				name: "Atomic Bulk List",
 				is_default: false
 			});
-			const serviceId = insertedData.services[1].service_id;
+			const serviceId = insertedData.services.medicalCheck.service_id;
 
 			await expectAsync(
 				priceListModel.setPricesForList(created.pricelist_id, {

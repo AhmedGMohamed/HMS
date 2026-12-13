@@ -116,8 +116,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should group pending payments per employee, oldest first", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 
 			await insertPayment(emp0, 100, {
 				extraAmount: 25,
@@ -145,8 +145,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should filter groups by employee name", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp2, 70);
 
@@ -161,8 +161,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should filter by issued date range", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp4 = insertedData.employees[4].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp4 = insertedData.employees.janeDoe.employee_id;
 
 			await insertPayment(emp0, 100, {
 				issuedSql: "now() - interval '3 days'"
@@ -191,8 +191,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should sort by total amount and by employee name", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp2, 400);
 
@@ -210,8 +210,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should paginate grouped rows", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp2, 70);
 
@@ -232,8 +232,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should aggregate stats with the same filters", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp0, 50);
 			await insertPayment(emp2, 70);
@@ -250,8 +250,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should return one employee's pending payments oldest first", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
 			const paidRow = await insertPayment(emp0, 999, { isPaid: true });
 			const voidRow = await insertPayment(emp0, 888, { isVoid: true });
 			const older = await insertPayment(emp0, 50, {
@@ -276,9 +276,9 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should mark every pending payment of one employee paid", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const emp2 = insertedData.employees[2].employee_id;
-			const userId = insertedData.users[0].user_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const emp2 = insertedData.employees.maryBrown.employee_id;
+			const userId = insertedData.users.admin.user_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp0, 50);
 			await insertPayment(emp2, 70);
@@ -303,7 +303,7 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should void every pending payment of one employee", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
 			await insertPayment(emp0, 100);
 			await insertPayment(emp0, 50);
 
@@ -319,7 +319,7 @@ describe("EmployeePaymentModel", () => {
 
 	describe("updatePayment", () => {
 		it("should update allowlisted columns only, ignoring system-managed and crafted keys", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
 			const payment = await insertPayment(emp0, 100);
 			const payload = {
 				payment_amount: 777,
@@ -346,7 +346,7 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should throw when updatePayment receives only non-allowlisted keys", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
+			const emp0 = insertedData.employees.johnSmith.employee_id;
 			const payment = await insertPayment(emp0, 100);
 			const payload = {
 				is_paid: true,
@@ -380,8 +380,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should create the payment and its association in its own transaction", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const history = insertedData.patientHistories[0];
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const history = insertedData.patientHistories.johnPatient;
 
 			const payment = await EmployeePaymentModel.createPaymentWithPatients(
 				referralPayment(emp0),
@@ -406,8 +406,8 @@ describe("EmployeePaymentModel", () => {
 		});
 
 		it("should participate in a caller transaction passed via executor", async () => {
-			const emp0 = insertedData.employees[0].employee_id;
-			const history = insertedData.patientHistories[0];
+			const emp0 = insertedData.employees.johnSmith.employee_id;
+			const history = insertedData.patientHistories.johnPatient;
 			const before = await query(
 				"SELECT COUNT(*)::int AS c FROM EmployeePayment WHERE payment_type = 'referral'"
 			);
@@ -441,12 +441,12 @@ describe("EmployeePaymentModel", () => {
 
 	describe("removeServicePayments", () => {
 		const arrangeServicePayment = async () => {
-			const aps = insertedData.activePatientServices[0];
-			const history = insertedData.patientHistories[0];
+			const aps = insertedData.activePatientServices.johnRoomService;
+			const history = insertedData.patientHistories.johnPatient;
 			const payment =
 				await EmployeePaymentModel.createPaymentWithPatients(
 					{
-						employee_id: insertedData.employees[0].employee_id,
+						employee_id: insertedData.employees.johnSmith.employee_id,
 						payment_amount: 0,
 						payment_type: "service",
 						extra_payment_type: "per_patient",

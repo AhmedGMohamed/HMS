@@ -79,7 +79,7 @@ describe("ServiceController", () => {
 
 	describe("getServiceById", () => {
 		it("should return service with prices and drugs", async () => {
-			const service = insertedData.services.find(s => s.service_id == insertedData.serviceDrugs[0].service_id)!;
+			const service = insertedData.services.all.find(s => s.service_id == insertedData.serviceDrugs.paracetamol.service_id)!;
 			mockRequest = {
 				params: {
 					id: service.service_id
@@ -122,12 +122,12 @@ describe("ServiceController", () => {
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: false
 						}
 					],
-					drugs: [insertedData.drugCards[0].drug_id]
+					drugs: [insertedData.drugCards.paracetamol.drug_id]
 				}
 			};
 
@@ -157,7 +157,7 @@ describe("ServiceController", () => {
 		it("should update service details", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.services[0].service_id.toString()
+					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
 					name: "Updated Service"
@@ -174,13 +174,13 @@ describe("ServiceController", () => {
 		it("should update service prices", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.services[0].service_id.toString()
+					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 200.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -200,10 +200,10 @@ describe("ServiceController", () => {
 		it("should update service drugs", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.services[0].service_id.toString()
+					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
-					drugs: [insertedData.drugCards[0].drug_id]
+					drugs: [insertedData.drugCards.paracetamol.drug_id]
 				}
 			};
 
@@ -224,12 +224,12 @@ describe("ServiceController", () => {
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: false
 						}
 					],
-					drugs: [insertedData.drugCards[0].drug_id]
+					drugs: [insertedData.drugCards.paracetamol.drug_id]
 				}
 			};
 			await serviceController.createService(mockRequest, mockResponse);
@@ -362,7 +362,7 @@ describe("ServiceController", () => {
 		it("should return drugs associated with service", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.services[0].service_id.toString()
+					id: insertedData.services.roomService.service_id.toString()
 				}
 			};
 
@@ -378,7 +378,7 @@ describe("ServiceController", () => {
 		it("should return active services for patient", async () => {
 			mockRequest = {
 				params: {
-					patientId: insertedData.patients[0].patient_id.toString()
+					patientId: insertedData.patients.johnPatient.patient_id.toString()
 				}
 			};
 
@@ -400,10 +400,10 @@ describe("ServiceController", () => {
 		it("should add service to patient", async () => {
 			mockRequest = {
 				params: {
-					patientId: insertedData.patients[0].patient_id.toString()
+					patientId: insertedData.patients.johnPatient.patient_id.toString()
 				},
 				body: {
-					serviceId: insertedData.services[0].service_id,
+					serviceId: insertedData.services.roomService.service_id,
 					startDate: new Date().toISOString()
 				}
 			};
@@ -417,17 +417,17 @@ describe("ServiceController", () => {
 			const response = mockResponse.status().json.calls.mostRecent()
 				.args[0];
 			expect(response.patient_id).toBe(
-				insertedData.patients[0].patient_id
+				insertedData.patients.johnPatient.patient_id
 			);
 			expect(response.service_id).toBe(
-				insertedData.services[0].service_id
+				insertedData.services.roomService.service_id
 			);
 		});
 
 		it("should handle non-existent service", async () => {
 			mockRequest = {
 				params: {
-					patientId: insertedData.patients[0].patient_id.toString()
+					patientId: insertedData.patients.johnPatient.patient_id.toString()
 				},
 				body: {
 					serviceId: 999
@@ -450,10 +450,10 @@ describe("ServiceController", () => {
 				{
 					params: {
 						patientId:
-							insertedData.patients[0].patient_id.toString()
+							insertedData.patients.johnPatient.patient_id.toString()
 					},
 					body: {
-						serviceId: insertedData.services[0].service_id
+						serviceId: insertedData.services.roomService.service_id
 					}
 				} as any,
 				mockResponse

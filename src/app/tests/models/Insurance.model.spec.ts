@@ -27,7 +27,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 	});
 
 	it("should update allowlisted columns only, ignoring crafted and unknown keys", async () => {
-		const seeded = insertedData.insuranceCompanies[0];
+		const seeded = insertedData.insuranceCompanies.medicare;
 		const payload = {
 			insurance_id: seeded.insurance_id,
 			name: "Renamed Insurer",
@@ -44,7 +44,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 	});
 
 	it("should return the existing company on an empty update without leaking a transaction", async () => {
-		const seeded = insertedData.insuranceCompanies[0];
+		const seeded = insertedData.insuranceCompanies.medicare;
 
 		const result = await InsuranceModel.updateInsuranceCompany({
 			insurance_id: seeded.insurance_id,
@@ -60,7 +60,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 	});
 
 	it("should not persist changes when pricelist validation fails", async () => {
-		const seeded = insertedData.insuranceCompanies[0];
+		const seeded = insertedData.insuranceCompanies.medicare;
 
 		let error: Error | null = null;
 		try {
@@ -104,7 +104,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 		it("should delete a fresh company with no patients", async () => {
 			const created = await InsuranceModel.createInsuranceCompany({
 				name: "Deletable Insurer",
-				pricelist_id: insertedData.priceLists[0].pricelist_id,
+				pricelist_id: insertedData.priceLists.standard.pricelist_id,
 			});
 
 			const deleted = await InsuranceModel.deleteInsuranceCompany(
@@ -118,7 +118,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 		});
 
 		it("should reject deleting a company with existing patients", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 
 			await expectAsync(
 				InsuranceModel.deleteInsuranceCompany(seeded.insurance_id)
@@ -135,11 +135,11 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 
 	describe("createInsurancePayment", () => {
 		const paymentDto = () => ({
-			insurance_id: insertedData.insuranceCompanies[0].insurance_id,
+			insurance_id: insertedData.insuranceCompanies.medicare.insurance_id,
 			payment_amount: 12345,
 			payment_from: "2024-01-01",
 			payment_to: "2024-02-01",
-			added_by_user_id: insertedData.users[0].user_id,
+			added_by_user_id: insertedData.users.admin.user_id,
 		});
 
 		it("should create a payment for a known company", async () => {
@@ -175,7 +175,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 
 	describe("clearInsuranceBalance", () => {
 		it("should update last_cleared_date for a past clear date", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 
 			const result = await InsuranceModel.clearInsuranceBalance(
 				seeded.insurance_id,
@@ -189,7 +189,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 		});
 
 		it("should reject a future clear date without changes", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 			const before = await InsuranceModel.getInsuranceCompanyById(
 				seeded.insurance_id
 			);
@@ -213,7 +213,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 
 	describe("generateInsuranceReport", () => {
 		it("should generate a summary for a known company", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 
 			const summary = await InsuranceModel.generateInsuranceReport({
 				insurance_id: seeded.insurance_id,
@@ -244,11 +244,11 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 				"SELECT patient_id FROM Patient WHERE insurance_id = $1 ORDER BY patient_id LIMIT 1",
 				[insuranceId]
 			);
-			return rows[0]?.patient_id ?? insertedData.patients[0].patient_id;
+			return rows[0]?.patient_id ?? insertedData.patients.johnPatient.patient_id;
 		};
 
 		it("should generate a patient report for an insured patient", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 			const patientId = await insuredPatientId(seeded.insurance_id);
 
 			const summary = await InsuranceModel.generatePatientReport({
@@ -265,8 +265,8 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 		});
 
 		it("should reject a patient of a different insurance company", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
-			const other = insertedData.insuranceCompanies[1];
+			const seeded = insertedData.insuranceCompanies.medicare;
+			const other = insertedData.insuranceCompanies.healthFirst;
 			const patientId = await insuredPatientId(seeded.insurance_id);
 
 			await expectAsync(
@@ -285,7 +285,7 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 		});
 
 		it("should reject an unknown insurance company without leaking", async () => {
-			const seeded = insertedData.insuranceCompanies[0];
+			const seeded = insertedData.insuranceCompanies.medicare;
 			const patientId = await insuredPatientId(seeded.insurance_id);
 
 			await expectAsync(

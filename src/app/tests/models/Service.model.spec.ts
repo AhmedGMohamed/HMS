@@ -66,11 +66,11 @@ describe("ServiceModel", () => {
 			expect(byType.total).toBe(2);
 
 			const byPriceList = await serviceModel.getAllServices({
-				pricelistId: insertedData.priceLists[0].pricelist_id
+				pricelistId: insertedData.priceLists.standard.pricelist_id
 			});
 			expect(byPriceList.total).toBe(4);
 
-			const drugName = insertedData.drugCards[0].name;
+			const drugName = insertedData.drugCards.paracetamol.name;
 			const byDrug = await serviceModel.getAllServices({
 				drug: drugName
 			});
@@ -90,8 +90,8 @@ describe("ServiceModel", () => {
 
 	describe("getServiceById", () => {
 		it("should return service with prices and drugs", async () => {
-			const service = insertedData.services.find(s => s.service_id == insertedData.serviceDrugs[0].service_id)!;
-			const priceLists = insertedData.priceLists;
+			const service = insertedData.services.all.find(s => s.service_id == insertedData.serviceDrugs.paracetamol.service_id)!;
+			const priceLists = insertedData.priceLists.all;
 
 			const result = await serviceModel.getServiceById(
 				service.service_id
@@ -113,7 +113,7 @@ describe("ServiceModel", () => {
 
 	describe("createService", () => {
 		it("should create service with prices", async () => {
-			const priceLists = insertedData.priceLists;
+			const priceLists = insertedData.priceLists.all;
 
 			const result = await serviceModel.createService({
 				name: "New Service",
@@ -134,8 +134,8 @@ describe("ServiceModel", () => {
 		});
 
 		it("should create service with drugs", async () => {
-			const drug = insertedData.drugCards[0];
-			const priceLists = insertedData.priceLists;
+			const drug = insertedData.drugCards.paracetamol;
+			const priceLists = insertedData.priceLists.all;
 
 			const result = await serviceModel.createService({
 				name: "New Service",
@@ -155,7 +155,9 @@ describe("ServiceModel", () => {
 			const service = await serviceModel.getServiceById(result.service_id);
 			const serviceDrugs = service.drugs;
 			expect(serviceDrugs.length).toBe(1);
-			expect(serviceDrugs[0].drug_id).toBe(drug.drug_id);
+			expect(
+				serviceDrugs.find((d) => d.drug_id === drug.drug_id)?.drug_id
+			).toBe(drug.drug_id);
 		});
 
 		it("should roll back the service insert when a price insert fails", async () => {
@@ -190,7 +192,7 @@ describe("ServiceModel", () => {
 
 	describe("updateService", () => {
 		it("should update service details", async () => {
-			const service = insertedData.services[0];
+			const service = insertedData.services.roomService;
 
 			const result = await serviceModel.updateService({
 				service_id: service.service_id,
@@ -203,14 +205,13 @@ describe("ServiceModel", () => {
 		});
 
 		it("should update service prices", async () => {
-			const priceLists = insertedData.priceLists;
-			const service = insertedData.services[0];
+			const service = insertedData.services.roomService;
 
 			await serviceModel.updateService({
 				service_id: service.service_id,
 				prices: [
 					{
-						pricelist_id: priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 200.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -223,15 +224,15 @@ describe("ServiceModel", () => {
 				service.service_id
 			)
 			const updatedPrice = prices.prices.find(
-				(p) => p.pricelist_id === priceLists[0].pricelist_id
+				(p) => p.pricelist_id === insertedData.priceLists.standard.pricelist_id
 			);
 			expect(updatedPrice!.price).toBe(parseFloat("200.00"));
 			expect(updatedPrice!.requires_prepayment).toBeTrue();
 		});
 
 		it("should update service drugs", async () => {
-			const service = insertedData.services.find(s => s.service_id != insertedData.serviceDrugs[0].service_id)!;
-			const drug = (await dbHelper.seedDrugCards(insertedData.users[0].user_id))[0];
+			const service = insertedData.services.all.find(s => s.service_id != insertedData.serviceDrugs.paracetamol.service_id)!;
+			const drug = (await dbHelper.seedDrugCards(insertedData.users.admin.user_id)).find((d) => d.name === "Paracetamol")!;
 
 			await serviceModel.updateService({
 				service_id: service.service_id,
@@ -246,7 +247,7 @@ describe("ServiceModel", () => {
 		});
 
 		it("should roll back rename and price changes when drug association fails", async () => {
-			const service = insertedData.services[0];
+			const service = insertedData.services.roomService;
 
 			await expectAsync(
 				serviceModel.updateService({
@@ -254,7 +255,7 @@ describe("ServiceModel", () => {
 					name: "Rolled Back Name",
 					prices: [
 						{
-							pricelist_id: insertedData.priceLists[0].pricelist_id,
+							pricelist_id: insertedData.priceLists.standard.pricelist_id,
 							price: 999.0,
 							requires_prepayment: false
 						}
@@ -291,7 +292,7 @@ describe("ServiceModel", () => {
 		});
 
 		it("should refuse to delete a referenced service and keep it", async () => {
-			const service = insertedData.services[0];
+			const service = insertedData.services.roomService;
 
 			await expectAsync(
 				serviceModel.deleteService(service.service_id)
@@ -304,8 +305,8 @@ describe("ServiceModel", () => {
 
 	describe("updateServiceDrugs", () => {
 		it("should replace associations and clear them with an empty list", async () => {
-			const service = insertedData.services[1];
-			const drug = insertedData.drugCards[0];
+			const service = insertedData.services.medicalCheck;
+			const drug = insertedData.drugCards.paracetamol;
 
 			await serviceModel.updateServiceDrugs(service.service_id, [drug.drug_id]);
 			let drugs = await serviceModel.getServiceDrugs(service.service_id);
@@ -317,8 +318,8 @@ describe("ServiceModel", () => {
 		});
 
 		it("should roll back association changes when an insert fails", async () => {
-			const service = insertedData.services[1];
-			const drug = insertedData.drugCards[0];
+			const service = insertedData.services.medicalCheck;
+			const drug = insertedData.drugCards.paracetamol;
 
 			await serviceModel.updateServiceDrugs(service.service_id, [drug.drug_id]);
 
@@ -338,8 +339,8 @@ describe("ServiceModel", () => {
 
 	describe("addServiceToPatient", () => {
 		it("should add an active patient service", async () => {
-			const patient = insertedData.patients[0];
-			const service = insertedData.services[1];
+			const patient = insertedData.patients.johnPatient;
+			const service = insertedData.services.medicalCheck;
 
 			const result = await serviceModel.addServiceToPatient(
 				patient.patient_id,
@@ -352,7 +353,7 @@ describe("ServiceModel", () => {
 		});
 
 		it("should reject an unknown service without inserting or leaking", async () => {
-			const patient = insertedData.patients[0];
+			const patient = insertedData.patients.johnPatient;
 
 			await expectAsync(
 				serviceModel.addServiceToPatient(patient.patient_id, 999999)

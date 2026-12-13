@@ -115,7 +115,7 @@ describe("ReportsController — patient report", () => {
 	});
 
 	it("ignores insurance_id unless payment_type is insurance", async () => {
-		const companyId = data.insuranceCompanies[0].insurance_id;
+		const companyId = data.insuranceCompanies.medicare.insurance_id;
 
 		const cash = makeResponse();
 		await ReportsController.listPatients(
@@ -192,7 +192,7 @@ describe("ReportsController — patient report", () => {
 	});
 
 	it("returns the patient detail envelope", async () => {
-		const patientId = String(data.patients[0].patient_id);
+		const patientId = String(data.patients.johnPatient.patient_id);
 		const res = makeResponse();
 		await ReportsController.getPatient(
 			makeRequest({ ...RANGE }, { patientId }),
@@ -202,7 +202,7 @@ describe("ReportsController — patient report", () => {
 		expect(res.status).toHaveBeenCalledWith(200);
 		const payload = lastPayload(res);
 		expect(Object.keys(payload)).toEqual(["patient", "admissions"]);
-		expect(payload.patient.patient_id).toBe(data.patients[0].patient_id);
+		expect(payload.patient.patient_id).toBe(data.patients.johnPatient.patient_id);
 		expect(Array.isArray(payload.admissions)).toBeTrue();
 	});
 

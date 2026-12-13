@@ -46,7 +46,7 @@ describe("DrugShipmentController", () => {
 		it("should return shipment by valid ID", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugShipments[0].shipment_id.toString()
+					id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id.toString()
 				}
 			};
 
@@ -58,7 +58,7 @@ describe("DrugShipmentController", () => {
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(response.shipment_id).toBe(
-				insertedData.drugShipments[0].shipment_id
+				insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 			);
 		});
 
@@ -82,14 +82,14 @@ describe("DrugShipmentController", () => {
 		it("should create valid shipment", async () => {
 			mockRequest = {
 				body: {
-					drug_id: insertedData.drugCards[0].drug_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: 5,
 					buy_price: 100.0,
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -99,7 +99,7 @@ describe("DrugShipmentController", () => {
 					expiry_date: "2025-12-31"
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -136,14 +136,14 @@ describe("DrugShipmentController", () => {
 		it("should reject invalid numeric values", async () => {
 			mockRequest = {
 				body: {
-					drug_id: insertedData.drugCards[0].drug_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: -1, // Invalid negative quantity
 					buy_price: 100.0,
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -153,7 +153,7 @@ describe("DrugShipmentController", () => {
 					expiry_date: "2025-12-31"
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -168,14 +168,14 @@ describe("DrugShipmentController", () => {
 		it("should reject invalid dates", async () => {
 			mockRequest = {
 				body: {
-					drug_id: insertedData.drugCards[0].drug_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: 5,
 					buy_price: 100.0,
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -185,7 +185,7 @@ describe("DrugShipmentController", () => {
 					expiry_date: "2023-12-31" // Past date
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -202,14 +202,14 @@ describe("DrugShipmentController", () => {
 		it("should update shipment with valid data", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugShipments[0].shipment_id.toString()
+					id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id.toString()
 				},
 				body: {
 					quantity: 10,
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -232,7 +232,7 @@ describe("DrugShipmentController", () => {
 		it("should reject invalid numeric updates", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugShipments[0].shipment_id.toString()
+					id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id.toString()
 				},
 				body: {
 					quantity: -1
@@ -250,7 +250,7 @@ describe("DrugShipmentController", () => {
 		it("should reject invalid dates", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugShipments[0].shipment_id.toString()
+					id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id.toString()
 				},
 				body: {
 					expiry_date: "invalid-date"
@@ -272,14 +272,14 @@ describe("DrugShipmentController", () => {
 			await drugShipmentController.createShipment(
 				{
 					body: {
-						drug_id: insertedData.drugCards[0].drug_id,
-						warehouse_id: insertedData.warehouses[0].warehouse_id,
+						drug_id: insertedData.drugCards.paracetamol.drug_id,
+						warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 						quantity: 5,
 						buy_price: 100.0,
 						prices: [
 							{
 								pricelist_id:
-									insertedData.priceLists[0].pricelist_id,
+									insertedData.priceLists.standard.pricelist_id,
 								price: 100.0,
 								requires_prepayment: true,
 								prepayment_type: "fixed",
@@ -289,7 +289,7 @@ describe("DrugShipmentController", () => {
 						expiry_date: "2025-12-31"
 					},
 					user: {
-						userId: insertedData.users[0].user_id
+						userId: insertedData.users.admin.user_id
 					}
 				} as any,
 				mockResponse
@@ -319,7 +319,7 @@ describe("DrugShipmentController", () => {
 		it("should reject deleting shipment with transactions", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugShipments[0].shipment_id.toString()
+					id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id.toString()
 				}
 			};
 
@@ -336,7 +336,7 @@ describe("DrugShipmentController", () => {
 		it("should return shipments for specific drug", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				}
 			};
 
@@ -350,7 +350,7 @@ describe("DrugShipmentController", () => {
 			expect(Array.isArray(response)).toBeTrue();
 			expect(
 				response.every(
-					(s: any) => s.drug_id === insertedData.drugCards[0].drug_id
+					(s: any) => s.drug_id === insertedData.drugCards.paracetamol.drug_id
 				)
 			).toBeTrue();
 		});
@@ -361,7 +361,7 @@ describe("DrugShipmentController", () => {
 			mockRequest = {
 				params: {
 					id:
-						insertedData.warehouses[0].warehouse_id.toString()
+						insertedData.warehouses.mainWarehouse.warehouse_id.toString()
 				}
 			};
 
@@ -377,7 +377,7 @@ describe("DrugShipmentController", () => {
 				response.every(
 					(s: any) =>
 						s.warehouse_id ===
-						insertedData.warehouses[0].warehouse_id
+						insertedData.warehouses.mainWarehouse.warehouse_id
 				)
 			).toBeTrue();
 		});

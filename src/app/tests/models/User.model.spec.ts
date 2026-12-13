@@ -52,8 +52,8 @@ describe("UserModel", () => {
 	describe("getUserPermissions", () => {
 		it("should return all permissions for admin user", async () => {
 			// Arrange
-			const adminRoleId = insertedData.roles.find((r) => r.name === "Admin")?.role_id;
-			const adminUserId = insertedData.users.find(
+			const adminRoleId = insertedData.roles.all.find((r) => r.name === "Admin")?.role_id;
+			const adminUserId = insertedData.users.all.find(
 				(u) => u.role_id === adminRoleId
 			)!.user_id;
 			
@@ -69,10 +69,10 @@ describe("UserModel", () => {
 
 		it("should return limited permissions for regular user", async () => {
 			// Arrange
-			const userRoleId = insertedData.roles.find(
+			const userRoleId = insertedData.roles.all.find(
 				(r) => r.name === "User"
 			)?.role_id;
-			const regularUserId = insertedData.users.find(
+			const regularUserId = insertedData.users.all.find(
 				(u) => u.role_id === userRoleId
 			)!.user_id;
 
@@ -89,7 +89,7 @@ describe("UserModel", () => {
 
 		it("should return empty array for user with no permissions", async () => {
 			// Arrange
-			const limitedUserId = insertedData.users[2].user_id;
+			const limitedUserId = insertedData.users.limited.user_id;
 
 			// Act
 			const permissions = await userModel.getUserPermissions(
@@ -106,7 +106,7 @@ describe("UserModel", () => {
 			const userData = {
 				username: "newuser",
 				password: "password123",
-				role_id: insertedData.roles[0].role_id // Using regular user role from seed data
+				role_id: insertedData.roles.admin.role_id // Using regular user role from seed data
 			};
 
 			const result = await userModel.createUser(userData);
@@ -144,7 +144,7 @@ describe("UserModel", () => {
 	describe("updateUser", () => {
 		it("should update user details", async () => {
 			const updateData = {
-				user_id: insertedData.users[0].user_id,
+				user_id: insertedData.users.admin.user_id,
 				username: "updateduser"
 			};
 
@@ -155,7 +155,7 @@ describe("UserModel", () => {
 
 		it("should update password", async () => {
 			const updateData = {
-				user_id: insertedData.users[0].user_id,
+				user_id: insertedData.users.admin.user_id,
 				password: "newpassword123"
 			};
 
@@ -181,10 +181,10 @@ describe("UserModel", () => {
 
 	describe("deleteUser", () => {
 		it("should delete existing user", async () => {
-			await userModel.deleteUser(insertedData.users[1].user_id);
+			await userModel.deleteUser(insertedData.users.user.user_id);
 
 			const deletedUser = await userModel.getUserById(
-				insertedData.users[1].user_id
+				insertedData.users.user.user_id
 			);
 			expect(deletedUser).toBeNull();
 		});
@@ -199,7 +199,7 @@ describe("UserModel", () => {
 	describe("getUserById", () => {
 		it("should return user with role info", async () => {
 			const user = await userModel.getUserById(
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(user).not.toBeNull();
@@ -239,7 +239,7 @@ describe("UserModel", () => {
 		});
 
 		it("should filter by roleId", async () => {
-			const roles = insertedData.roles;
+			const roles = insertedData.roles.all;
 			const adminRoleId = roles.find((r) => r.name === "Admin")!.role_id;
 
 			const { rows, total } = await userModel.getAllUsers({
@@ -252,7 +252,7 @@ describe("UserModel", () => {
 		});
 
 		it("should compose q with roleId", async () => {
-			const roles = insertedData.roles;
+			const roles = insertedData.roles.all;
 			const adminRoleId = roles.find((r) => r.name === "Admin")!.role_id;
 
 			const { rows } = await userModel.getAllUsers({
@@ -305,7 +305,7 @@ describe("UserModel", () => {
 
 	describe("getAuthState", () => {
 		it("should return is_active and role_name for an existing user", async () => {
-			const users = insertedData.users;
+			const users = insertedData.users.all;
 			const admin = users.find((u) => u.username === "admin")!;
 
 			const state = await userModel.getAuthState(admin.user_id);
@@ -320,7 +320,7 @@ describe("UserModel", () => {
 		});
 
 		it("should report a deactivated account", async () => {
-			const users = insertedData.users;
+			const users = insertedData.users.all;
 			const plain = users.find((u) => u.username === "user")!;
 
 			await userModel.updateUser({ user_id: plain.user_id, is_active: false });
@@ -332,7 +332,7 @@ describe("UserModel", () => {
 
 	describe("recordLogin", () => {
 		it("should stamp last_login", async () => {
-			const users = insertedData.users;
+			const users = insertedData.users.all;
 			const admin = users.find((u) => u.username === "admin")!;
 
 			await userModel.recordLogin(admin.user_id);

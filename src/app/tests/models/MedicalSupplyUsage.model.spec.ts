@@ -37,22 +37,22 @@ describe("MedicalSupplyUsageModel", () => {
 	};
 
 	const createUsageData = () => ({
-		patient_id: insertedData.patients[0].patient_id,
-		supply_id: insertedData.medicalSupplies[0].supply_id,
-		patient_history_id: insertedData.patientHistories[0].patient_history_id,
-		shipment_id: insertedData.medicalSupplyShipments[0].shipment_id,
+		patient_id: insertedData.patients.johnPatient.patient_id,
+		supply_id: insertedData.medicalSupplies.disposableSyringe.supply_id,
+		patient_history_id: insertedData.patientHistories.johnPatient.patient_history_id,
+		shipment_id: insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id,
 		quantity: 5,
 		price: 12.5
 	});
 
 	describe("createMedicalSupplyUsage", () => {
 		it("should decrement shipment quantity and create the usage", async () => {
-			const shipmentId = insertedData.medicalSupplyShipments[0].shipment_id;
+			const shipmentId = insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id;
 			const before = await shipmentQuantity(shipmentId);
 
 			const result = await usageModel.createMedicalSupplyUsage(
 				createUsageData(),
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.usage_id).toBeGreaterThan(0);
@@ -60,13 +60,13 @@ describe("MedicalSupplyUsageModel", () => {
 		});
 
 		it("should reject insufficient quantity without changing stock or leaking", async () => {
-			const shipmentId = insertedData.medicalSupplyShipments[0].shipment_id;
+			const shipmentId = insertedData.medicalSupplyShipments.syringeMainWarehouse.shipment_id;
 			const before = await shipmentQuantity(shipmentId);
 
 			await expectAsync(
 				usageModel.createMedicalSupplyUsage(
 					{ ...createUsageData(), quantity: 999999 },
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in selected shipment");
 
@@ -79,7 +79,7 @@ describe("MedicalSupplyUsageModel", () => {
 		it("should return existing usage and not leak when no fields are provided", async () => {
 			const created = await usageModel.createMedicalSupplyUsage(
 				{ ...createUsageData(), quantity: 3 },
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			const result = await usageModel.updateMedicalSupplyUsage({
@@ -93,7 +93,7 @@ describe("MedicalSupplyUsageModel", () => {
 		it("should reject negative remaining quantity without changes or leaks", async () => {
 			const created = await usageModel.createMedicalSupplyUsage(
 				{ ...createUsageData(), quantity: 3 },
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await expectAsync(

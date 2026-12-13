@@ -136,11 +136,11 @@ async function insertClockIn(values: {
  * paid 2000, unpaid 1000, net 2895. Gross chart total 3000.
  */
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const doctor = data.employees[0].employee_id;
-	const nurse = data.employees[2].employee_id;
-	const nurseNoPay = data.employees[3].employee_id;
-	const admin = data.employees[4].employee_id;
-	const userId = data.users[0].user_id;
+	const doctor = data.employees.johnSmith.employee_id;
+	const nurse = data.employees.maryBrown.employee_id;
+	const nurseNoPay = data.employees.jamesWilson.employee_id;
+	const admin = data.employees.janeDoe.employee_id;
+	const userId = data.users.admin.user_id;
 
 	const paymentDoctorA = await insertPayment({
 		employeeId: doctor,
@@ -232,10 +232,10 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		[
 			paymentDoctorA,
 			paymentNurseA,
-			data.patients[0].patient_id,
-			data.patients[1].patient_id,
-			data.patientHistories[0].patient_history_id,
-			data.patientHistories[1].patient_history_id,
+			data.patients.johnPatient.patient_id,
+			data.patients.bobJohnson.patient_id,
+			data.patientHistories.johnPatient.patient_history_id,
+			data.patientHistories.bobJohnson.patient_history_id,
 			localDate(-10),
 			localDate(-9),
 		]
