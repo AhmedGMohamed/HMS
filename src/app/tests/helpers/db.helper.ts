@@ -922,6 +922,10 @@ export const dbHelper = {
 		await query("DELETE FROM Patient");
 	},
 
+	async clearInsurancePayments() {
+		await query("DELETE FROM InsurancePayments");
+	},
+
 	async clearInsuranceCompanies() {
 		await query("DELETE FROM InsuranceCompany");
 	},
@@ -1010,6 +1014,7 @@ export const dbHelper = {
 			await this.clearWarehouses();
 			await this.clearPatientDoctors();
 			await this.clearPatients();
+			await this.clearInsurancePayments();
 			await this.clearInsuranceCompanies();
 			await this.clearEmployeeClockIns();
 			await this.clearEmployeePayments();
