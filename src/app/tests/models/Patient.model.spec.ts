@@ -350,13 +350,25 @@ describe("PatientModel", () => {
 		it("should discharge the admitted patient and return the final bill", async () => {
 			const seeded = insertedData.patients.johnPatient;
 
+			// Arrange a bill-linked admission, mirroring admitPatient
+			// (which always creates a Bill and links PatientHistory.bill_id).
+			// The seeded history is bill-less by construction (see A9a
+			// investigation in counts-ledger.md), so link the seeded bill.
+			await query(
+				"UPDATE PatientHistory SET bill_id = $1 WHERE patient_id = $2 AND discharge_time IS NULL",
+				[insertedData.bills.johnsBill.bill_id, seeded.patient_id]
+			);
+
 			const result = await patientModel.dischargePatient({
 				patient_id: seeded.patient_id,
 				leave_reason: "improvement"
 			});
 
 			expect(result.patient.is_active).toBe(false);
-			expect(result.finalBill.bill_id).toBeGreaterThan(0);
+			expect(result.finalBill.bill_id).toBe(
+				insertedData.bills.johnsBill.bill_id
+			);
+			expect(Number(result.finalBill.total_amount)).toBe(1500);
 			expect(await patientModel.getCurrentAdmission(seeded.patient_id)).toBeNull();
 
 			const { rows } = await query(
