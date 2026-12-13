@@ -1,5 +1,6 @@
 // src/app/tests/models/Vault.model.spec.ts
 import vaultModel from "../../models/Vault.model.js";
+import { query } from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 describe("VaultModel (new report endpoints)", () => {
@@ -200,6 +201,358 @@ describe("VaultModel (new report endpoints)", () => {
 
 			// 'patient' 10@8.0 excluded → qty stays 60, not 70
 			expect(rows[0].total_quantity_sold).toBe("60");
+		});
+	});
+
+	describe("getVaultSummary", () => {
+		it("should roll up the seeded totals across every category", async () => {
+			const summary = await vaultModel.getVaultSummary(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(summary.patient_services_total).toBe(1100);
+			expect(summary.patient_drugs_total).toBe(10);
+			expect(summary.patient_supplies_total).toBe(0);
+			expect(summary.patient_medical_tests_total).toBe(120);
+			expect(summary.patient_payments_total).toBe(1800);
+			expect(summary.patient_outstanding_total).toBe(500);
+			expect(summary.patient_discounts_total).toBe(213);
+			expect(summary.patient_vat_total).toBeCloseTo(54.6, 2);
+			expect(summary.patient_admin_total).toBe(75);
+			expect(summary.manual_additions_total).toBe(0);
+			expect(summary.manual_deductions_total).toBe(0);
+			expect(summary.manual_net_total).toBe(0);
+			expect(summary.drug_shipment_costs_total).toBeCloseTo(12505.75, 2);
+			expect(summary.drug_sales_revenue_total).toBe(2000);
+			expect(summary.drug_sales_profit_total).toBe(750);
+			expect(summary.supply_shipment_costs_total).toBe(1200);
+			expect(summary.supply_sales_revenue_total).toBe(290);
+			expect(summary.supply_sales_profit_total).toBe(170);
+			expect(summary.wages_owed_total).toBe(8000);
+			expect(summary.wages_paid_total).toBe(0);
+			expect(summary.wages_outstanding_total).toBe(8000);
+			expect(summary.insurance_payments_total).toBe(0);
+			expect(summary.insurance_payment_count).toBe(0);
+			expect(summary.insurance_payment_average).toBe(0);
+			expect(summary.total_revenue).toBeCloseTo(4219.6, 2);
+			expect(summary.total_expenses).toBeCloseTo(13705.75, 2);
+			expect(summary.net_profit).toBeCloseTo(-9486.15, 2);
+		});
+
+		it("should return zeroed totals outside the date range", async () => {
+			const summary = await vaultModel.getVaultSummary(
+				emptyRange.startDate,
+				emptyRange.endDate
+			);
+
+			expect(summary.total_revenue).toBe(0);
+			expect(summary.total_expenses).toBe(0);
+			expect(summary.net_profit).toBe(0);
+			expect(summary.patient_payments_total).toBe(0);
+		});
+	});
+
+	describe("getPatientServicesRevenue", () => {
+		it("should sum service lines per bill in expected shape", async () => {
+			const rows = await vaultModel.getPatientServicesRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(2);
+			const john = rows.find(
+				(r) => r.bill_id === insertedData.bills.johnsBill.bill_id
+			)!;
+			expect(john.patient_name).toBe("John Patient");
+			expect(john.services_total).toBe("1000.00");
+			expect(john.discount_amount).toBe("10.00");
+			expect(john.paid_amount).toBe("1000.00");
+			const bob = rows.find(
+				(r) => r.bill_id === insertedData.bills.bobsBill.bill_id
+			)!;
+			expect(bob.services_total).toBe("100.00");
+		});
+
+		it("should return empty rows outside the date range", async () => {
+			const rows = await vaultModel.getPatientServicesRevenue(
+				emptyRange.startDate,
+				emptyRange.endDate
+			);
+			expect(rows).toEqual([]);
+		});
+	});
+
+	describe("getPatientDrugsRevenue", () => {
+		it("should sum drug lines per bill in expected shape", async () => {
+			const rows = await vaultModel.getPatientDrugsRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].bill_id).toBe(insertedData.bills.johnsBill.bill_id);
+			expect(rows[0].patient_name).toBe("John Patient");
+			expect(rows[0].drugs_total).toBe("10.00");
+		});
+	});
+
+	describe("getPatientSuppliesRevenue", () => {
+		it("should sum supply lines per bill once a supply line exists", async () => {
+			// Seeded bill details carry no supply lines; add one to John's bill.
+			await query(
+				`INSERT INTO BillDetail (
+					bill_id, medical_supply_shipment_id, quantity, unit_price, sale_type
+				) VALUES ($1, $2, 2, 8.00, 'admitted')`,
+				[
+					insertedData.bills.johnsBill.bill_id,
+					insertedData.medicalSupplyShipments.syringeMainWarehouse
+						.shipment_id
+				]
+			);
+
+			const rows = await vaultModel.getPatientSuppliesRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].bill_id).toBe(insertedData.bills.johnsBill.bill_id);
+			expect(rows[0].supplies_total).toBe("16.00");
+		});
+	});
+
+	describe("getPatientPayments", () => {
+		it("should return bills with payments in the range", async () => {
+			const rows = await vaultModel.getPatientPayments(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(2);
+			const john = rows.find(
+				(r) => r.bill_id === insertedData.bills.johnsBill.bill_id
+			)!;
+			expect(john.patient_name).toBe("John Patient");
+			expect(john.payment_type).toBe("cash");
+			expect(john.total_amount).toBe("1500.00");
+			expect(john.paid_amount).toBe("1000.00");
+		});
+	});
+
+	describe("getPatientOutstandingBalances", () => {
+		it("should return only bills with a positive outstanding amount", async () => {
+			const rows = await vaultModel.getPatientOutstandingBalances(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			// John's bill: 1500 - 1000 paid = 500 outstanding; Bob's is settled.
+			expect(rows.length).toBe(1);
+			expect(rows[0].bill_id).toBe(insertedData.bills.johnsBill.bill_id);
+			expect(rows[0].outstanding_amount).toBe("500.00");
+		});
+	});
+
+	describe("getPatientDiscounts", () => {
+		it("should compute discount amounts per bill via bill financials", async () => {
+			const rows = await vaultModel.getPatientDiscounts(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(2);
+			const john = rows.find(
+				(r) => r.bill_id === insertedData.bills.johnsBill.bill_id
+			)!;
+			expect(john.discount_type).toBe("percentage");
+			expect(john.discount_amount).toBe(113);
+			const bob = rows.find(
+				(r) => r.bill_id === insertedData.bills.bobsBill.bill_id
+			)!;
+			expect(bob.discount_type).toBe("fixed");
+			expect(bob.discount_amount).toBe(100);
+		});
+	});
+
+	describe("getPatientVatAndAdminExpenses", () => {
+		it("should compute VAT and carry administrative expenses per bill", async () => {
+			const rows = await vaultModel.getPatientVatAndAdminExpenses(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(2);
+			const john = rows.find(
+				(r) => r.bill_id === insertedData.bills.johnsBill.bill_id
+			)!;
+			expect(john.vat_amount).toBeCloseTo(53.35, 2);
+			expect(john.administrative_expenses).toBe(50);
+			const bob = rows.find(
+				(r) => r.bill_id === insertedData.bills.bobsBill.bill_id
+			)!;
+			expect(bob.vat_amount).toBeCloseTo(1.25, 2);
+			expect(bob.administrative_expenses).toBe(25);
+		});
+	});
+
+	describe("manual payments", () => {
+		it("should start empty, create additions/deductions and list them newest first", async () => {
+			const before = await vaultModel.getManualPayments(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+			expect(before).toEqual([]);
+
+			const addition = await vaultModel.createManualPayment({
+				payment_amount: 500,
+				payment_type: "addition",
+				description: "probe addition"
+			});
+			expect(addition.payment_id).toBeGreaterThan(0);
+			expect(addition.payment_amount).toBe("500.00");
+			expect(addition.payment_type).toBe("addition");
+			expect(addition.description).toBe("probe addition");
+
+			const deduction = await vaultModel.createManualPayment({
+				payment_amount: 125.5,
+				payment_type: "deduction"
+			});
+			expect(deduction.payment_type).toBe("deduction");
+			expect(deduction.description).toBeNull();
+
+			const rows = await vaultModel.getManualPayments(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+			expect(rows.length).toBe(2);
+			expect(rows[0].payment_id).toBe(deduction.payment_id);
+			expect(rows[1].payment_id).toBe(addition.payment_id);
+		});
+	});
+
+	describe("getDrugShipmentCosts", () => {
+		it("should return drug shipments with computed total_cost", async () => {
+			const rows = await vaultModel.getDrugShipmentCosts(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(3);
+			const insulin = rows.find(
+				(r) => r.drug_name === "Insulin"
+			)!;
+			expect(insulin.total_cost).toBe("12500.00"); // 500 * 25.00
+			expect(insulin.warehouse_name).toBe("Emergency Storage");
+			rows.forEach((row) => {
+				expect(parseFloat(row.total_cost)).toBe(
+					row.buy_quantity * parseFloat(row.buy_price)
+				);
+			});
+		});
+	});
+
+	describe("getDrugSalesRevenue", () => {
+		it("should exclude 'patient' transactions and map sale_type", async () => {
+			const rows = await vaultModel.getDrugSalesRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			// Seed: one 'outside' insulin sale 50@40; 'patient' paracetamol excluded.
+			expect(rows.length).toBe(1);
+			expect(rows[0].transaction_type).toBe("outside");
+			expect(rows[0].drug_name).toBe("Insulin");
+			expect(rows[0].sale_type).toBe("Outside Sale");
+			expect(rows[0].total_revenue).toBe("2000.00");
+		});
+	});
+
+	describe("getDrugSalesProfit", () => {
+		it("should aggregate per drug with correct totals", async () => {
+			const rows = await vaultModel.getDrugSalesProfit(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].drug_id).toBe(
+				insertedData.drugCards.insulin.drug_id
+			);
+			expect(rows[0].total_quantity_sold).toBe("50");
+			expect(rows[0].total_revenue).toBe("2000.00");
+			expect(rows[0].total_cost).toBe("1250.00"); // 50 * 25.00 buy price
+			expect(rows[0].total_profit).toBe("750.00");
+			expect(rows[0].transaction_count).toBe("1");
+		});
+	});
+
+	describe("getEmployeeWagesOwed", () => {
+		it("should return issued non-void payments with paid flags", async () => {
+			const rows = await vaultModel.getEmployeeWagesOwed(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(2);
+			const john = rows.find(
+				(r) =>
+					r.employee_id ===
+					insertedData.employees.johnSmith.employee_id
+			)!;
+			expect(john.payment_amount).toBe("5000.00");
+			expect(john.is_paid).toBeTrue();
+			const mary = rows.find(
+				(r) =>
+					r.employee_id ===
+					insertedData.employees.maryBrown.employee_id
+			)!;
+			expect(mary.payment_amount).toBe("3000.00");
+			expect(mary.is_paid).toBeFalse();
+		});
+	});
+
+	describe("getEmployeeWagesPaid", () => {
+		it("should return payments with a paid_timestamp in range", async () => {
+			// Seeded payments carry no paid_timestamp; stamp John's as paid now.
+			await query(
+				"UPDATE EmployeePayment SET paid_timestamp = CURRENT_TIMESTAMP WHERE employee_id = $1 AND is_paid = true",
+				[insertedData.employees.johnSmith.employee_id]
+			);
+
+			const rows = await vaultModel.getEmployeeWagesPaid(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].employee_name).toBe("Dr. John Smith");
+			expect(rows[0].payment_amount).toBe("5000.00");
+			expect(rows[0].paid_by).toBe("admin");
+		});
+	});
+
+	describe("getInsurancePaymentsRevenue", () => {
+		it("should return insurance payments with company and adder joined", async () => {
+			await query(
+				`INSERT INTO InsurancePayments (
+					insurance_id, payment_amount, payment_from, payment_to, added_by_user_id
+				) VALUES ($1, 777.00, CURRENT_DATE - INTERVAL '30 days', CURRENT_DATE, $2)`,
+				[
+					insertedData.insuranceCompanies.medicare.insurance_id,
+					insertedData.users.admin.user_id
+				]
+			);
+
+			const rows = await vaultModel.getInsurancePaymentsRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].insurance_name).toBe("MediCare Insurance");
+			expect(rows[0].payment_amount).toBe("777.00");
+			expect(rows[0].added_by).toBe("admin");
 		});
 	});
 });
