@@ -54,8 +54,10 @@ describe("VaultController (new report endpoints)", () => {
 			await (vaultController as any)[handler](mockRequest, mockResponse);
 
 			expect(mockResponse.status).toHaveBeenCalledWith(200);
-			expect(mockResponse.json).toHaveBeenCalled();
-			const response = mockResponse.json.calls.mostRecent().args[0];
+			// Handlers respond via res.status(200).json(rows) — assert on
+			// the chained json spy, not the standalone res.json spy.
+			expect(mockResponse.status().json).toHaveBeenCalled();
+			const response = mockResponse.status().json.calls.mostRecent().args[0];
 			expect(Array.isArray(response)).toBeTrue();
 			expect(response.length).toBe(expectedLength);
 			requiredKeys.forEach((key) => {
@@ -71,7 +73,7 @@ describe("VaultController (new report endpoints)", () => {
 			await (vaultController as any)[handler](mockRequest, mockResponse);
 
 			expect(mockResponse.status).toHaveBeenCalledWith(200);
-			const response = mockResponse.json.calls.mostRecent().args[0];
+			const response = mockResponse.status().json.calls.mostRecent().args[0];
 			expect(response).toEqual([]);
 		});
 	}

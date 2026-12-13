@@ -7,7 +7,13 @@ describe("VaultModel (new report endpoints)", () => {
 
 	// Seeds use CURRENT_TIMESTAMP/CURRENT_DATE defaults (overridePgDate keeps
 	// them wall-clock), so a same-day range exercises every endpoint boundary.
-	const TODAY = new Date().toISOString().slice(0, 10);
+	// Local components, not toISOString (UTC): DB CURRENT_DATE is in the
+	// session timezone (Africa/Cairo), which differs from UTC date between
+	// 22:00-02:00 Cairo time.
+	const todayNow = new Date();
+	const TODAY = `${todayNow.getFullYear()}-${String(
+		todayNow.getMonth() + 1
+	).padStart(2, "0")}-${String(todayNow.getDate()).padStart(2, "0")}`;
 	const wideRange = { startDate: "2024-01-01", endDate: "2030-12-31" };
 	const todayRange = { startDate: TODAY, endDate: TODAY };
 	const emptyRange = { startDate: "2020-01-01", endDate: "2020-01-01" };
