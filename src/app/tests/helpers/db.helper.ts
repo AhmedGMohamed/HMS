@@ -843,6 +843,59 @@ function buildNamedFixtures(raw: RawSeedRows): TestData {
 	};
 }
 
+/**
+ * Every application table in the test database: all tables created by
+ * the migrations except the db-migrate bookkeeping pair `migrations` /
+ * `migrations_state` (TRUNCATE must not wipe migration history).
+ * Every foreign key in this schema references one of these tables
+ * (verified against a scratch database migrated from template0), so a
+ * single TRUNCATE ... CASCADE is sound and order-independent.
+ * Identifiers are unquoted (folded lowercase, exactly as created)
+ * except "User". `VaultManualPayment` is included: the old DELETE
+ * chain omitted it and leaked vault rows across specs.
+ */
+const CLEAR_DATABASE_TABLES = [
+	'"User"',
+	"Role",
+	"Permission",
+	"RolePermission",
+	"Employee",
+	"Doctor",
+	"EmployeePayment",
+	"EmployeePaymentPatient",
+	"EmployeeClockIn",
+	"PriceList",
+	"InsuranceCompany",
+	"InsurancePayments",
+	"Patient",
+	"PatientHistory",
+	"DoctorPatientHistory",
+	"PatientDoctor",
+	"PatientNurse",
+	"NursePatientHistory",
+	"DailyStaffAssignment",
+	"Warehouse",
+	"DrugCard",
+	"DrugShipment",
+	"DrugTransaction",
+	"DrugUsage",
+	"MedicalSupply",
+	"MedicalSupplyShipment",
+	"MedicalSupplyTransaction",
+	"MedicalSupplyUsage",
+	"MedicalSupplyShipmentPrice",
+	"Service",
+	"ActivePatientService",
+	"ServiceDrug",
+	"ServicePrice",
+	"ShipmentPrice",
+	"DoctorServicePrice",
+	"Bill",
+	"BillDetail",
+	"AuditLog",
+	"VaultManualPayment"
+] as const;
+
 export const dbHelper = {
 	async getUsers(): Promise<User[]> {
 		try {
@@ -1738,228 +1791,34 @@ export const dbHelper = {
 		}
 	},
 
-	// Clearing Functions
-	async clearAuditLogs() {
-		await query("DELETE FROM AuditLog");
-	},
-
-	async clearBillDetails() {
-		await query("DELETE FROM BillDetail");
-	},
-
-	async clearBills() {
-		await query("DELETE FROM Bill");
-	},
-
-	async clearActivePatientServices() {
-		await query("DELETE FROM ActivePatientService");
-	},
-
-	async clearServiceDrugs() {
-		await query("DELETE FROM ServiceDrug");
-	},
-
-	async clearServicePrices() {
-		await query("DELETE FROM ServicePrice");
-	},
-
-	async clearDoctorServicePrices() {
-		await query("DELETE FROM DoctorServicePrice");
-	},
-
-	async clearServices() {
-		await query("DELETE FROM Service");
-	},
-
-	async clearPriceLists() {
-		await query("DELETE FROM PriceList");
-	},
-
-	async clearDrugUsages() {
-		await query("DELETE FROM DrugUsage");
-	},
-
-	async clearDrugTransactions() {
-		await query("DELETE FROM DrugTransaction");
-	},
-
-	async clearShipmentPrices() {
-		await query("DELETE FROM ShipmentPrice");
-	},
-
-	async clearDrugShipments() {
-		await query("DELETE FROM DrugShipment");
-	},
-
-	async clearDrugCards() {
-		await query("DELETE FROM DrugCard");
-	},
-
-	async clearMedicalSupplyUsages() {
-		await query("DELETE FROM MedicalSupplyUsage");
-	},
-
-	async clearMedicalSupplyTransactions() {
-		await query("DELETE FROM MedicalSupplyTransaction");
-	},
-
-	async clearMedicalSupplyShipmentPrices() {
-		await query("DELETE FROM MedicalSupplyShipmentPrice");
-	},
-
-	async clearMedicalSupplyShipments() {
-		await query("DELETE FROM MedicalSupplyShipment");
-	},
-
-	async clearDailyStaffAssignments() {
-		await query("DELETE FROM DailyStaffAssignment");
-	},
-
-	async clearMedicalSupplies() {
-		await query("DELETE FROM MedicalSupply");
-	},
-
-	async clearWarehouses() {
-		await query("DELETE FROM Warehouse");
-	},
-
-	async clearPatientDoctors() {
-		await query("DELETE FROM PatientDoctor");
-	},
-
-	async clearPatientNurses() {
-		await query("DELETE FROM PatientNurse");
-	},
-
-	async clearDoctorPatientHistory() {
-		await query("DELETE FROM DoctorPatientHistory");
-	},
-
-	async clearNursePatientHistory() {
-		await query("DELETE FROM NursePatientHistory");
-	},
-
-	async clearPatientHistory() {
-		await query("DELETE FROM PatientHistory");
-	},
-
-	async clearPatients() {
-		await query("DELETE FROM Patient");
-	},
-
-	async clearInsurancePayments() {
-		await query("DELETE FROM InsurancePayments");
-	},
-
-	async clearInsuranceCompanies() {
-		await query("DELETE FROM InsuranceCompany");
-	},
-
-	async clearEmployeeClockIns() {
-		await query("DELETE FROM EmployeeClockIn");
-	},
-
-	/**
-	 * Patient work attached to a payroll payment.
-	 *
-	 * Must run **before** `clearPatientHistory`: the table references
-	 * `PatientHistory(patient_history_id)` without a cascade, so deleting the
-	 * admission first fails the foreign key (the payroll spec attaches work to
-	 * the seeded admissions).
-	 */
-	async clearEmployeePaymentPatients() {
-		await query("DELETE FROM EmployeePaymentPatient");
-	},
-
-	async clearEmployeePayments() {
-		await query("DELETE FROM EmployeePayment");
-	},
-
-	async clearDoctors() {
-		await query("DELETE FROM Doctor");
-	},
-
-	async clearEmployees() {
-		await query("DELETE FROM Employee");
-	}, // Core System Clear Functions
-	async clearRolePermissions() {
-		await query("DELETE FROM RolePermission");
-	},
-
-	async clearPermissions() {
-		await query("DELETE FROM Permission");
-	},
-
-	async clearUsers() {
-		await query('DELETE FROM "User"');
-	},
-
-	async clearRoles() {
-		await query("DELETE FROM Role");
-	},
-
-	// Main Clearing Function
+	// Clearing Function
+	//
+	// Deliberately no RESTART IDENTITY: resetting every sequence to 1
+	// makes the DrugShipment and MedicalSupplyShipment id ranges collide
+	// (both restart at 1), which breaks specs that rely on those ranges
+	// being disjoint, and makes seeded shipment prices depend on
+	// shipment_id == drug_id coincidences. Sequences keep climbing,
+	// exactly as they did under the old DELETE chain.
 	async clearDatabase() {
 		try {
-			await query("BEGIN");
-
-			// Clear tables in reverse order of dependencies.
-			//
-			// Two ordering rules are load-bearing and were learned the hard way:
-			//   - `PatientHistory.bill_id` references `Bill`, so a test that links
-			//     a bill to an admission (every Reports patient spec does)
-			//     makes `DELETE FROM Bill` fail unless PatientHistory is cleared
-			//     first. `ActivePatientService`, `DrugUsage`,
-			//     `DoctorPatientHistory` and `MedicalSupplyUsage` also reference
-			//     PatientHistory and must go before it.
-			//   - `PriceList` is referenced by Patient, PatientHistory,
-			//     InsuranceCompany, ServicePrice, ShipmentPrice and
-			//     MedicalSupplyShipmentPrice, so it is cleared last.
-			await this.clearAuditLogs();
-			await this.clearDailyStaffAssignments();
-			await this.clearEmployeePaymentPatients();
-			await this.clearDrugUsages();
-			await this.clearMedicalSupplyUsages();
-			await this.clearBillDetails();
-			await this.clearActivePatientServices();
-			await this.clearDoctorPatientHistory();
-			await this.clearNursePatientHistory();
-			await this.clearPatientHistory();
-			await this.clearBills();
-			await this.clearServiceDrugs();
-			await this.clearServicePrices();
-			await this.clearDoctorServicePrices();
-			await this.clearServices();
-			await this.clearDrugTransactions();
-			await this.clearMedicalSupplyTransactions();
-			await this.clearMedicalSupplyShipmentPrices();
-			await this.clearMedicalSupplyShipments();
-			await this.clearMedicalSupplies();
-			await this.clearShipmentPrices();
-			await this.clearDrugShipments();
-			await this.clearDrugCards();
-			await this.clearWarehouses();
-			await this.clearPatientDoctors();
-			await this.clearPatientNurses();
-			await this.clearPatients();
-			await this.clearInsurancePayments();
-			await this.clearInsuranceCompanies();
-			await this.clearEmployeeClockIns();
-			await this.clearEmployeePayments();
-			await this.clearDoctors();
-			await this.clearEmployees();
-			await this.clearPriceLists();
-			await this.clearRolePermissions();
-			await this.clearUsers();
-			await this.clearPermissions();
-			await this.clearRoles();
-
-			await query("COMMIT");
+			await query(
+				`TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
+			);
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error("Error clearing database:", error);
 			throw error;
 		}
+	},
+
+	/**
+	 * Retained from the old per-table DELETE chain: the EmployeeClockIn
+	 * specs clear clock-ins mid-suite (13 call sites) and then insert
+	 * fresh rows for the *seeded* employees, so `clearDatabase()` (which
+	 * would wipe those employees) cannot express this. All other
+	 * per-table clear helpers were deleted as unused.
+	 */
+	async clearEmployeeClockIns() {
+		await query("DELETE FROM EmployeeClockIn");
 	},
 
 	/**
