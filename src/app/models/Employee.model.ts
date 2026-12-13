@@ -2,6 +2,7 @@
 import { query } from "./database/connection.js";
 import { resolveSortColumn } from "../utils/sortColumns.js";
 import { Employee, CreateEmployeeDTO } from "../utils/types/employees.js";
+import { normalizeShiftTime } from "../utils/shiftTime.js";
 
 export interface EmployeeListOptions {
 	offset?: number;
@@ -143,8 +144,8 @@ export default class EmployeeModel {
 			dto.percentage_scope,
 			dto.need_clock_in,
 			dto.shift_type,
-			dto.shift_start_time,
-			dto.shift_end_time
+			normalizeShiftTime(dto.shift_start_time),
+			normalizeShiftTime(dto.shift_end_time)
 		];
 		const { rows } = await query(sql, values);
 		return rows[0];
@@ -164,7 +165,11 @@ export default class EmployeeModel {
 				(EDITABLE_COLUMNS as readonly string[]).includes(key)
 			) {
 				fields.push(`${key} = $${index}`);
-				values.push(value);
+				values.push(
+					key === "shift_start_time" || key === "shift_end_time"
+						? normalizeShiftTime(value as string | Date)
+						: value
+				);
 				index++;
 			}
 		});

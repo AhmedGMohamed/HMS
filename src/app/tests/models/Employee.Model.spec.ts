@@ -131,8 +131,8 @@ import { Employee, CreateEmployeeDTO } from "../../utils/types/employees.js";
 			hire_date: "2023-01-01",
 			employee_type: "nurse",
 			need_clock_in: true,
-			shift_start_time: new Date("2023-01-01T08:00:00"),
-			shift_end_time: new Date("2023-01-01T16:00:00")
+			shift_start_time: "08:00:00",
+			shift_end_time: "16:00:00"
 		};
 		const mockEmployee: Employee = { ...dto, employee_id: 2 };
 		mockPoolQuery.and.returnValue(
@@ -162,7 +162,10 @@ import { Employee, CreateEmployeeDTO } from "../../utils/types/employees.js";
 
 	it("should update an employee", async () => {
 		const employee_id = 1;
-		const dto: Partial<CreateEmployeeDTO> = { name: "Updated Name" };
+		const dto: Partial<CreateEmployeeDTO> = {
+			name: "Updated Name",
+			shift_start_time: "09:30"
+		};
 		const mockEmployee: Employee = {
 			employee_id,
 			name: "Updated Name",
@@ -178,8 +181,8 @@ import { Employee, CreateEmployeeDTO } from "../../utils/types/employees.js";
 		const employee = await EmployeeModel.updateEmployee(employee_id, dto);
 		expect(employee).toEqual(mockEmployee);
 		expect(mockPoolQuery).toHaveBeenCalledWith(
-			"UPDATE Employee SET name = $1 WHERE employee_id = $2 RETURNING *",
-			[dto.name, employee_id]
+			"UPDATE Employee SET name = $1, shift_start_time = $2 WHERE employee_id = $3 RETURNING *",
+			[dto.name, "09:30:00", employee_id]
 		);
 	});
 

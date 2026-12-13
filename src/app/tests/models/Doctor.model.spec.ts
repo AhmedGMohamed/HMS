@@ -136,8 +136,8 @@ describe("DoctorModel", () => {
 		hire_date: "2024-01-01",
 		employee_type: "doctor",
 		need_clock_in: false,
-		shift_start_time: new Date("2024-01-01T08:00:00Z"),
-		shift_end_time: new Date("2024-01-01T16:00:00Z"),
+		shift_start_time: "08:00:00",
+		shift_end_time: "16:00:00",
 		doctor_type: "attending",
 		is_active: true,
 		...overrides
@@ -193,8 +193,11 @@ describe("DoctorModel", () => {
 			const created = await DoctorModel.createDoctor(
 				doctorDto("Dr. Delete Me", { doctor_type: "referring" })
 			);
+			// TIME columns round-trip as 'HH:mm:ss' strings.
+			expect(created.shift_start_time).toBe("08:00:00");
+			expect(created.shift_end_time).toBe("16:00:00");
 			const idRow = await query(
-				"SELECT doctor_id FROM Doctor WHERE employee_id = $1",
+				"SELECT doctor_id FROM Doctor WHERE doctor_id = $1",
 				[created.employee_id]
 			);
 			const doctorId = idRow.rows[0].doctor_id as number;

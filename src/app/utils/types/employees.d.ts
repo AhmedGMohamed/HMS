@@ -87,8 +87,10 @@ export interface CreateEmployeeDTO {
 	percentage_scope?: PercentageScope;
 	need_clock_in: boolean;
 	shift_type?: ShiftType;
-	shift_start_time: Date;
-	shift_end_time: Date;
+	/** TIME columns: 'HH:mm:ss' strings (models also accept Date at runtime). */
+	shift_start_time: string;
+	/** TIME columns: 'HH:mm:ss' strings (models also accept Date at runtime). */
+	shift_end_time: string;
 }
 
 export interface CreateDoctorDTO extends CreateEmployeeDTO {

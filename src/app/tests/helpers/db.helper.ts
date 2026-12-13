@@ -34,6 +34,18 @@ import { Warehouse } from "../../utils/types/warehouse.js";
 import overridePgDate from "../../utils/pgDateOverride.js";
 import { initDB as initAppDB } from "../../utils/setUpDatabase.js";
 
+// This jasmine CLI version ignores the `defaultTimeoutInterval` config
+// key in spec/support/jasmine.json (verified: specs still time out at
+// 5000ms "(set by jasmine.DEFAULT_TIMEOUT_INTERVAL)"). Set the global
+// here instead — db.helper.js loads as a helper before any spec.
+// (reporter.ts was the other candidate; left untouched per slice rules.)
+const jasmineGlobal = (globalThis as Record<string, unknown>).jasmine as
+	| { DEFAULT_TIMEOUT_INTERVAL: number }
+	| undefined;
+if (jasmineGlobal) {
+	jasmineGlobal.DEFAULT_TIMEOUT_INTERVAL = 60000;
+}
+
 /**
  * Named seed fixtures returned by `seedDatabase()`.
  *
@@ -1869,14 +1881,32 @@ export const dbHelper = {
 	// shipment_id == drug_id coincidences. Sequences keep climbing,
 	// exactly as they did under the old DELETE chain.
 	async clearDatabase() {
-		try {
-			await query(
-				`TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
-			);
-		} catch (error) {
-			console.error("Error clearing database:", error);
-			throw error;
+		// Retry on deadlock/lock-contention: in full-suite runs a
+		// TRUNCATE (AccessExclusive on 39 tables) can deadlock against a
+		// lingering transaction from an earlier suite; Postgres aborts
+		// one side with 40P01 and a retry succeeds once it clears.
+		let lastError: unknown;
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			try {
+				await query(
+					`TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
+				);
+				return;
+			} catch (error) {
+				lastError = error;
+				const code = (error as { code?: string }).code;
+				const retryable =
+					code === "40P01" || code === "55P03" || code === "40001";
+				if (!retryable || attempt === 3) {
+					break;
+				}
+				await new Promise((resolve) =>
+					setTimeout(resolve, 250 * attempt)
+				);
+			}
 		}
+		console.error("Error clearing database:", lastError);
+		throw lastError;
 	},
 
 	/**
