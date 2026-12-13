@@ -1,3 +1,5 @@
-export function isDev() {
-	return process.env.NODE_ENV == "development" || process.env.NODE_ENV == "test";
+import { app } from "electron";
+
+export function isDev(): boolean {
+	return !app.isPackaged;
 }
