@@ -229,19 +229,29 @@ All exports require the appropriate permission (`manage_reports`) and are genera
 
 ## Screenshots
 
-<details>
+Captures from the running application — shown in the Arabic RTL interface unless noted. Click any image to view it full-size.
+
+### Authentication & Dashboard
 
 | | |
 |---|---|
-| ![Login](docs/screenshots/login.png) | ![Admin Dashboard](docs/screenshots/dashboard-admin.png) |
-| ![Patients](docs/screenshots/patients-list.png) | ![Patient Billing](docs/screenshots/patient-billing.png) |
-| ![Pharmacy](docs/screenshots/pharmacy.png) | ![Reports](docs/screenshots/reports-statistics.png) |
-| ![Reports (P2)](docs/screenshots/reports-statistics-2.png) | ![Reports (P3)](docs/screenshots/reports-statistics-3.png) |
-| ![Command Palette](docs/screenshots/command-palette.png) | ![Dark RTL](docs/screenshots/dark-rtl.png) |
+| ![Login — Arabic RTL](docs/screenshots/login.png)<br><sub><b>Login</b> — Arabic RTL, with language switcher</sub> | ![Admin Dashboard](docs/screenshots/dashboard-admin.png)<br><sub><b>Admin Dashboard</b> — KPI tiles, revenue & profit chart, revenue distribution donut, recent activity</sub> |
 
-![Electron Setup](docs/screenshots/electron-config.png)
+### Patients & Pharmacy
 
-</details>
+| | |
+|---|---|
+| ![Patients](docs/screenshots/patients-list.png)<br><sub><b>Patients</b> — searchable, paginated DataTable</sub> | ![Patient Billing](docs/screenshots/patient-billing.png)<br><sub><b>Patient Detail — Billing</b> — charges with discount/VAT scopes and printable bill</sub> |
+| ![Pharmacy](docs/screenshots/pharmacy.png)<br><sub><b>Pharmacy</b> — drug cards and low-stock / near-expiry monitoring</sub> | ![Command Palette](docs/screenshots/command-palette.png)<br><sub><b>Command Palette</b> — keyboard-first navigation (Ctrl/Cmd-K)</sub> |
+
+### Reports & Theming
+
+| | |
+|---|---|
+| ![Reports — Statistics](docs/screenshots/reports-statistics.png)<br><sub><b>Reports — Statistics</b> — chart-driven analytics with PDF/CSV export</sub> | ![Reports — Statistics (2)](docs/screenshots/reports-statistics-2.png)<br><sub><b>Reports — Statistics</b> — additional chart views</sub> |
+| ![Reports — Statistics (3)](docs/screenshots/reports-statistics-3.png)<br><sub><b>Reports — Statistics</b> — further report breakdowns</sub> | ![True-dark theme — Arabic RTL patient detail](docs/screenshots/dark-rtl.png)<br><sub><b>True-Dark + Arabic RTL</b> — patient detail in the true-dark theme</sub> |
+
+> The Electron first-launch server-configuration window (`electron-config.png`) is the one planned capture not yet added — see the [capture guide](docs/screenshots/README.md) for the full checklist.
 
 ---
 
@@ -320,7 +330,7 @@ The project uses three cooperating processes. Run them in separate terminals:
 |---|---|
 | `npm run dev:server` | Express API with `nodemon` + `tsx` (auto-restart), loading `src/app/index.ts` and `src/app/.env` |
 | `npm run dev:renderer` | Vite dev server on **http://localhost:5173** with `/api` proxied to the Express server |
-| `npm run dev:e` | Launches Electron from `build/electron/main.js` (requires `npm run build` first) |
+| `npm run dev:e` | Launches Electron from `dist-electron/electron/main.js` (requires `npm run build` first) |
 | `npm run dev:te` | Builds everything, then launches Electron |
 
 **Recommended loop:**
@@ -353,7 +363,7 @@ npm run build
 This runs, **in order** (the steps must stay sequential):
 
 1. `build:renderer` — Vite production build into `dist-electron/app/renderer`.
-2. `build:app` — `tsc` for the Electron main process (`build/`) and the server (`dist-electron/app`).
+2. `build:app` — `tsc` for the Electron main process (`dist-electron/electron`) and the server (`dist-electron/app`).
 3. `copyDist` — copies Electron assets and view HTML/CSS into `dist-electron/electron`.
 
 ### Packaging the desktop client
