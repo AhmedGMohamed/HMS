@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.5.2",
 	"type": "module",
-	"main": "./build/electron/main.js",
+	"main": "./dist-electron/electron/main.js",
 	"author": "Ahmed G. Mohamed",
 	"scripts": {
 		"test": "jasmine",

@@ -1,8 +1,8 @@
 {
 	"appId": "com.ahmed-gamal.hms",
 	"files": [
-		"build/**/*",
-		"!build/app/**/*"
+		"dist-electron/**/*",
+		"!dist-electron/app/**/*"
 	],
 	"extraResources": [
 		"dist-electron/electron/preload.cjs",
@@ -10,7 +10,7 @@
 		"dist-electron/electron/utils/**/*",
 		"src/electron/assets/**/*"
 	],
-	"icon": "./build/electron/assets/desktopIcon.png",
+	"icon": "./src/electron/assets/desktopIcon.png",
 	"mac": {
 		"target": "dmg"
 	},

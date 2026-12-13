@@ -13,7 +13,7 @@ The production layout now follows the product decision for a single server bundl
 
 - Renderer: `dist-electron/app/renderer`
 - Server: `dist-electron/app`
-- Electron client: `build/electron`
+- Electron client: `dist-electron/electron`
 - Electron continues to load the configured remote `serverUrl`; the MSI does not bundle Express.
 
 Commits:
