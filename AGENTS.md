@@ -5,23 +5,33 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 ## Quick Start
 
 - `npm install`
-- `.env` exists with values (hidden from the LLM for security purposes), with the variables listed in `.ENV-EXAMPLE` (see [Environment](#environment)).
+- `.env` exists with values (hidden from the LLM for security purposes), with the variables listed in `.ENV-EXAMPLE` at the repo root (see [Environment](#environment)).
 - Ensure PostgreSQL is running and accessible.
 
 ## Build & Run
 
-- `npm run build` — Builds the React renderer, compiles Electron and the Express server, then copies Electron assets. Renderer output: `dist-electron/app/renderer`. Server output: `dist-electron/app`. Electron output: `build/electron`.
+- `npm run build` — Builds the React renderer, compiles Electron and the Express server, then copies Electron assets. Renderer output: `dist-electron/app/renderer`. Server output: `dist-electron/app`. Electron output: `dist-electron/electron` (`src/electron/tsconfig.json` sets `outDir: "../../dist-electron"`).
 - `npm run dev:server` — Runs the Express API/server with nodemon + tsx from `src/app/index.ts`.
 - `npm run dev:renderer` — Runs Vite on port 5173 and proxies `/api` to the Express server.
-- `npm run dev:e` — Runs Electron from `build/electron/main.js` (requires a build first).
+- `npm run dev:e` — Runs Electron via `electron .` (resolves through `package.json` `main`). Requires a build first.
 - `npm run dev:te` — Builds, then runs Electron.
 - `npm run dist` — Builds and packages the Electron client for Windows x64 (MSI) via `electron-builder`.
+- `npm run test` — Runs the jasmine backend suite. **Must** run with `NODE_ENV=test` so the `_TEST` pool is selected.
+- `npm run build:t` — Build + backend tests.
+- `npm run build:renderer` — Vite build of the React renderer (→ `dist-electron/app/renderer`).
+- `npm run build:app` — Compiles the Electron main process and the server (`tsc --project ./src/electron/tsconfig.json` → `dist-electron/electron`, chained with `tsc --project ./src/app/tsconfig.json` → `dist-electron/app`).
+- `npm run copyDist` — Copy Electron assets/views after compilation.
+- `npm run format` — Prettier `--write "**/*.{ts,tsx}"`.
+- `npm run check-i18n:renderer` — Exact duplicate alias of `check-i18n` (audits renderer translation keys).
 
 ## Environment
 
-- `.env` is loaded from `src/app/.env` by `src/app/index.ts`; the Electron main process loads its own config.
-- Required variables: `NODE_ENV`, `JWT_SECRET`, `PORT`, `DB_USER`, `DB_HOST`, `DB_NAME`, `DB_PASSWORD`, `DB_PORT`, and their `_TEST` counterparts.
-- The server auto-creates the database if it does not exist and runs schema initialization on first start.
+- `.ENV-EXAMPLE` is at the repo root.
+- `.env` is loaded by `src/app/index.ts` via `path.join(__dirname, ".env")` → `src/app/.env` when run from source (`dev:server`), but from beside the compiled entry (`dist-electron/app/`) when built. Deployment must supply that file; nothing copies it.
+- Electron main uses cwd-based `dotenv.config()` plus electron-store for `serverUrl`.
+- Required variables: `NODE_ENV`, `JWT_SECRET`, `PORT`, `DB_USER`, `DB_HOST`, `DB_PASSWORD` (+ `_TEST` counterparts). `DB_NAME` defaults to `"HMS"` and `DB_PORT` defaults to `5432` (present in `.ENV-EXAMPLE` but defaulted).
+- `.ENV-EXAMPLE` also contains a `DEV` token that is unused as a server env var.
+- The server auto-creates the database if it does not exist. `ensureAdminSchema()` (idempotent additive schema) runs on **every** start; full `initDB()` DDL runs only inside the DB-creation branch.
 
 ## Architecture
 
@@ -30,13 +40,15 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 - **Renderer:** React 19 + Vite 8 + Tailwind v4 + shadcn/Radix under `src/renderer/`. Entry: `src/renderer/src/main.tsx`; routes: `src/renderer/src/App.tsx`.
 - **API routes:** `src/app/routes/api.routes.ts` mounts all `/api/*` sub-routers.
 - **SPA serving:** `src/app/index.ts` serves `dist-electron/app/renderer` with an Express 5 catch-all. Unknown `/api/*` paths return JSON 404 before the SPA fallback.
-- **Database:** `src/app/models/database/connection.ts` uses a `pg` Pool, with separate env vars for test vs default environments.
+- **Database:** `src/app/models/database/connection.ts` uses a `pg` Pool, with separate env vars for test vs default environments. `NODE_ENV` of `test`, `dev`, **or** `development` selects the `_TEST` credentials pool; anything else uses the default pool. The bootstrap pool used for DB creation always uses non-`_TEST` credentials.
+- **Transactions:** Use the `withTransaction` helper from `src/app/models/database/connection.ts` (dedicated client) — never emulate transactions with `query("BEGIN")` on the pooled `query()` (leaks transaction state across pool clients).
 - **Backend models:** `src/app/models`.
-- **Schema/Seeds:** `src/app/utils/setUpDatabase.ts` and `src/app/tests/helpers/db.helper.ts` contain DDL and seed logic. Tests share the schema initialization path.
+- **Schema/Seeds:** Authoritative DDL lives in `src/app/utils/setUpDatabase.ts`. `src/app/tests/helpers/db.helper.ts` delegates bootstrap to `initAppDB()` from `setUpDatabase` and contains a drifted legacy DDL copy — editing that stale copy has no effect. `src/app/models/database/migrations/*.sql` (numbered + legacy files) must be hand-synced with `setUpDatabase.ts`.
 
 ## Linting & Type Checking
 
 - `npm run lint` — ESLint via `eslint.config.js`; lints `**/*.ts` and `**/*.tsx`, ignores build output.
+- Custom ESLint rule `hms-snake/no-snake-case` — warns on snake_case JSX attributes under `src/renderer`. Server/DB snake_case fields must be mapped to camelCase (e.g., via `src/renderer/src/lib/api.ts`) before reaching JSX.
 - `npm run typecheck` — Runs the renderer and server TypeScript configs separately.
 - Do **not** run root `tsc --noEmit`; the root config is solution-style and its references have `noEmit: true`.
 - Target commands:
@@ -46,9 +58,9 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 ## TypeScript Config
 
 - Root `tsconfig.json` is a solution-style config referencing `tsconfig.app.json` and `tsconfig.node.json`.
-- **Electron compile:** `src/electron/tsconfig.json` — outputs to `build/`, targets ES2020, module NodeNext, strict disabled.
+- **Electron compile:** `src/electron/tsconfig.json` — outputs to `dist-electron/electron` (`outDir: "../../dist-electron"`), targets ES2020, module NodeNext, strict disabled.
 - **Server compile:** `src/app/tsconfig.json` — outputs to `dist-electron/app`, strict disabled, includes server tests.
-- **Renderer type-check:** `src/renderer/tsconfig.json` — strict, `noUnusedLocals`, no emit.
+- **Renderer type-check:** `src/renderer/tsconfig.json` — `strict` + `noUnusedLocals`, but **no** `noEmit`; no-emit comes from the `--noEmit` flag in the `typecheck` script and from `tsconfig.app.json`/`tsconfig.node.json`.
 - **App alias config:** `tsconfig.app.json` — paths `@/*` → `src/renderer/src/*`, includes the renderer source tree.
 
 ## Renderer Conventions
@@ -57,24 +69,35 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 - **Baked on boot** (static-imported in `i18n.ts`): `common`, `sidebar`, `navigation`, `topbar`, `breadcrumbs`, `breadcrumb`, `userMenu`, `errors`, `auth`, `success`.
 - **Lazy per-page:** `login`, `dashboard`, `patients`, `pharmacy`, `services`, `vault`, `reports`, `insurance`, `users`, `roles`, `employees`, `clocking`, `medicalSupplies`, `priceLists`. Pages opt in via `lazyLoadWithNamespace(callbackFn, namespace)`.
 - Client route permissions live in `src/renderer/src/lib/routes.ts`; sidebar navigation and filtering live in `src/renderer/src/lib/navigation.ts`.
-- Page access is guarded client-side by `PermissionRoute`/`AdminRoute`; API authorization remains server-side.
-- `src/renderer/src/components/common/DataTable.tsx` owns table accessibility, sorting, pagination, expansion, and row motion. Reuse it rather than rebuilding tables.
+- Page access is guarded client-side by three layers: `PrivateRoute` (wraps everything authenticated), `PermissionRoute` (permission-scoped), `AdminRoute` (admin-only), plus a dev-only route via `DevOnly`; API authorization remains server-side.
+- `src/renderer/src/components/common/DataTable.tsx` — the caller owns data flow (controlled `sort`/`onSortToggle` props; pagination via `DataTablePagination`). DataTable owns presentation, accessibility, expansion rendering, row motion, and the sort/pagination UI slots. Reuse it rather than rebuilding tables.
 - See `design.md` for visual, accessibility, and motion rules.
 
 ## Important Quirks
 
+- **Electron output layout is unified under `dist-electron/electron`:** `src/electron/tsconfig.json` compiles the Electron main process there (`outDir: "../../dist-electron"`), `copyDist` copies its assets/views there, `package.json` `"main"` points at `./dist-electron/electron/main.js` (so `dev:e`/`electron .` resolves after a build), and `electron-builder.json` packs `dist-electron/**` (excluding the `dist-electron/app` server tree) into `app.asar` (asar is not disabled), with its icon at `./src/electron/assets/desktopIcon.png` (a source asset referenced directly, so packaging does not depend on a prior build for the icon).
+- **Electron runtime path resolution (`src/electron/utils/getPaths.ts`):** in dev, `app.getAppPath()` is the repo root, so preload/views resolve under `dist-electron/electron` and assets under `dist-electron/electron/assets` (`copyDist` output). When packaged, `app.getAppPath()` is `…/resources/app.asar`, so the `".."` segment lands in `resources/` — preload/views resolve to the `extraResources` copies under `resources/dist-electron/electron/…`, while assets resolve to `resources/src/electron/assets/…` (via `extraResources`).
+- **`extraResources` coverage is selective:** `electron-builder.json` copies only `dist-electron/electron/preload.cjs`, `dist-electron/electron/views/**/*`, and `dist-electron/electron/utils/**/*`, plus `src/electron/assets/**/*`, into `resources/` — the rest of `dist-electron/electron/**` (e.g. `main.js`) exists only inside `app.asar`. **Warning:** files inside `app.asar` are NOT reachable via the `".."`-based packaged resolution in `getPaths.ts`; any new runtime-resolved file under `dist-electron/electron` must be added to `extraResources` or packaged loading breaks.
 - Build scripts are sequential. Do not reintroduce parallel `&` steps; `copyDist` must run after compilation.
 - `copyDist` only copies Electron assets/views. The renderer is built directly into `dist-electron/app/renderer` by Vite.
 - The Express server serves the SPA; Electron loads the remote server URL. There is no legacy HTML page surface.
 - Express 5 does not accept `app.get("*")`; the SPA fallback uses `app.get("/{*splat}")`.
 - `npm run check-i18n` audits only the React renderer split files. The legacy checker and `src/app/views` were removed in Phase 8.
-- Backend jasmine tests compile to `dist-electron/app/tests`; jasmine reads specs from there.
+- `check-i18n` (and its `check-i18n:renderer` alias) exits 0 by default — missing/unused keys are reported but only `--strict` makes it fail.
+- Vite dev proxy (`src/renderer/vite.config.ts`) loads env from `../env` relative to the renderer (i.e. `src/env`, which may not exist) — proxy target is `http://localhost:${PORT || 3000}`; it does **not** read `src/app/.env`.
+- Health endpoints are dual: `/health` and `/api/health` — Electron probes `/api/health`.
+- Backend jasmine tests compile to `dist-electron/app/tests`. Jasmine config (`spec/support/jasmine.json`) sets `spec_dir: "/dist-electron/app/tests"` (leading-slash literal) — jasmine reads compiled specs from there.
 
 ## Commands Reference
 
 | Command | Purpose |
 |---------|---------|
 | `npm run build` | Build renderer + Electron + server + copy assets |
+| `npm run build:t` | Build + backend tests |
+| `npm run build:renderer` | Vite build of React renderer (→ `dist-electron/app/renderer`) |
+| `npm run build:app` | Compile Electron main process (→ `dist-electron/electron`) and server (→ `dist-electron/app`) |
+| `npm run copyDist` | Copy Electron assets/views after compilation |
+| `npm run format` | Prettier `--write "**/*.{ts,tsx}"` |
 | `npm run dev:server` | Run Express server with nodemon |
 | `npm run dev:renderer` | Run Vite renderer dev server |
 | `npm run dev:e` | Run Electron (requires build) |
@@ -82,5 +105,7 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 | `npm run dist` | Build + package Windows MSI |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Type-check renderer and server |
+| `npm run test` | Run jasmine backend suite — **must** run with `NODE_ENV=test` so the `_TEST` pool is selected |
 | `npm run test:renderer` | Run renderer Vitest suite |
 | `npm run check-i18n` | Check renderer translation keys |
+| `npm run check-i18n:renderer` | Exact duplicate alias of `check-i18n` |
