@@ -124,7 +124,24 @@ try {
 }
 
 const configPath = path.join(rootDir, "database.json");
-const migrationsDir = path.join(rootDir, "src", "app", "migrations");
+const srcMigrationsDir = path.join(rootDir, "src", "app", "migrations");
+const distMigrationsDir = path.join(
+	rootDir,
+	"dist-electron",
+	"app",
+	"migrations",
+);
+// Primary: source layout. Fallback: deployed layout (populated by
+// `scripts/copy-migrations.js` during `build:app`) when the source
+// migrations directory is absent.
+const migrationsDir = existsSync(srcMigrationsDir)
+	? srcMigrationsDir
+	: existsSync(distMigrationsDir)
+		? distMigrationsDir
+		: srcMigrationsDir;
+console.log(
+	`db-migrate: using migrations directory ${path.relative(rootDir, migrationsDir).split(path.sep).join("/")}`,
+);
 
 // Top-level flags (--help/--version) forward verbatim to db-migrate.
 const isFlagCommand = command.startsWith("-");
