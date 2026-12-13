@@ -19,12 +19,14 @@ const rootDir = path.resolve(
 	"..",
 );
 
+const display = (p) => path.relative(rootDir, p).split(path.sep).join("/");
+
 const srcDir = path.join(rootDir, "src", "app", "migrations");
 const destDir = path.join(rootDir, "dist-electron", "app", "migrations");
 
 if (!existsSync(srcDir)) {
 	console.error(
-		`copy-migrations: source directory not found: ${path.relative(rootDir, srcDir).split(path.sep).join("/")}`,
+		`copy-migrations: source directory not found: ${display(srcDir)}`,
 	);
 	process.exit(1);
 }
@@ -32,5 +34,4 @@ if (!existsSync(srcDir)) {
 rmSync(destDir, { recursive: true, force: true });
 cpSync(srcDir, destDir, { recursive: true });
 
-const display = (p) => path.relative(rootDir, p).split(path.sep).join("/");
 console.log(`copy-migrations: copied ${display(srcDir)} -> ${display(destDir)}`);

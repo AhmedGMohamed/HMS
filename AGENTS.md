@@ -19,7 +19,7 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 - `npm run test` — Runs the jasmine backend suite. **Must** run with `NODE_ENV=test` so the `_TEST` pool is selected.
 - `npm run build:t` — Build + backend tests.
 - `npm run build:renderer` — Vite build of the React renderer (→ `dist-electron/app/renderer`).
-- `npm run build:app` — Compiles the Electron main process and the server (`tsc --project ./src/electron/tsconfig.json` → `dist-electron/electron`, chained with `tsc --project ./src/app/tsconfig.json` → `dist-electron/app`).
+- `npm run build:app` — Compiles the Electron main process and the server (`tsc --project ./src/electron/tsconfig.json` → `dist-electron/electron`, chained with `tsc --project ./src/app/tsconfig.json` → `dist-electron/app`), then copies `src/app/migrations` → `dist-electron/app/migrations` (`node scripts/copy-migrations.js`, after the server tsc step).
 - `npm run copyDist` — Copy Electron assets/views after compilation.
 - `npm run format` — Prettier `--write "**/*.{ts,tsx}"`.
 - `npm run check-i18n:renderer` — Exact duplicate alias of `check-i18n` (audits renderer translation keys).
@@ -46,7 +46,7 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 - **Backend models:** `src/app/models`.
 - **Schema/Seeds:** Authoritative DDL lives in `src/app/utils/setUpDatabase.ts`. `src/app/tests/helpers/db.helper.ts` delegates bootstrap to `initAppDB()` from `setUpDatabase` and contains a drifted legacy DDL copy — editing that stale copy has no effect. Schema changes live in `src/app/migrations/` — 50 granular db-migrate pairs (`--sql-file` layout: `<ts>-<name>.js` CJS loader per pair, `sqls/<ts>-<name>-up.sql`/`-down.sql`, `{"type":"commonjs"}` marker package.json in both `src/app/migrations/` and `src/app/migrations/sqls/`) created via `npm run migrate:create -- <name> --sql-file`; NEVER hand-edit or rename the CJS loaders; edit only the `.sql` pair. Dual source of truth: `setUpDatabase.ts` (fresh DBs) and migrations (existing DBs) must be kept in sync.
 - **Migrations config:** Root `database.json` is the db-migrate config (`{"ENV":...}` interpolation; the `"default"` env is a pointer to `"dev"` — do not pass `--env default`).
-- **Migrations runner:** `scripts/db-migrate.js` wraps the CLI (ESM; dotenv loads `src/app/.env` with root `.env` fallback, shell env wins; fail-fast validation of required `DB_*`/`DB_*_TEST` vars + integer port check before spawning; `NODE_ENV` `test`/`dev`/`development` → `--env test`, otherwise `--env dev`).
+- **Migrations runner:** `scripts/db-migrate.js` wraps the CLI (ESM; dotenv loads `src/app/.env` with root `.env` fallback, shell env wins; fail-fast validation of required `DB_*`/`DB_*_TEST` vars + integer port check before spawning; `NODE_ENV` `test`/`dev`/`development` → `--env test`, otherwise `--env dev`). It uses `src/app/migrations` and falls back to `dist-electron/app/migrations` (copied by `build:app` via `scripts/copy-migrations.js`) when the src dir is absent. Deployment assumption: repo-root-shaped bundle (`scripts/`, `database.json`, `node_modules` at root beside `dist-electron/`) — the copy step ships the migrations payload only.
 - **Migrations are destructive downward:** `migrate:down`/`migrate:reset` are DESTRUCTIVE (down migrations DROP without CASCADE, seed down deletes rows) — prefer `migrate:status` first.
 
 ## Linting & Type Checking
@@ -99,7 +99,7 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 | `npm run build` | Build renderer + Electron + server + copy assets |
 | `npm run build:t` | Build + backend tests |
 | `npm run build:renderer` | Vite build of React renderer (→ `dist-electron/app/renderer`) |
-| `npm run build:app` | Compile Electron main process (→ `dist-electron/electron`) and server (→ `dist-electron/app`) |
+| `npm run build:app` | Compile Electron main process (→ `dist-electron/electron`) and server (→ `dist-electron/app`), then copy `src/app/migrations` → `dist-electron/app/migrations` |
 | `npm run copyDist` | Copy Electron assets/views after compilation |
 | `npm run format` | Prettier `--write "**/*.{ts,tsx}"` |
 | `npm run dev:server` | Run Express server with nodemon |

@@ -1,5 +1,5 @@
 -- down for seed-baseline-data
--- Guards mirror up: role-name lookup is case-insensitive (LOWER); PriceList delete targets the seeded default row (is_default) so a pre-existing non-default 'Default' pricelist is preserved. Username/Warehouse deletes stay exact-case (seeded/up-guarded exact values).
+-- Guards mirror up: role-name lookup is case-insensitive (LOWER); PriceList delete targets the seeded default row (is_default) so a pre-existing non-default 'Default' pricelist is preserved. Username/Warehouse deletes stay exact-case (seeded/up-guarded exact values). Note: if the seed up was a no-op because a default 'Default' pricelist already existed, this down DELETE can also remove that PRE-EXISTING default pricelist — destructive by design (seed down is not a precise inverse of a no-op up).
 DELETE FROM RolePermission rp USING Role r, Permission p WHERE rp.role_id = r.role_id AND rp.permission_id = p.permission_id AND LOWER(r.name) = LOWER('Admin') AND p.feature_name IN ('manage_settings', 'manage_users');
 DELETE FROM "User" WHERE username IN ('admin', 'system');
 DELETE FROM Role WHERE LOWER(name) IN ('admin', 'system');
