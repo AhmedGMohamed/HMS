@@ -850,6 +850,10 @@ export const dbHelper = {
 		await query("DELETE FROM ServicePrice");
 	},
 
+	async clearDoctorServicePrices() {
+		await query("DELETE FROM DoctorServicePrice");
+	},
+
 	async clearServices() {
 		await query("DELETE FROM Service");
 	},
@@ -876,6 +880,10 @@ export const dbHelper = {
 
 	async clearDrugCards() {
 		await query("DELETE FROM DrugCard");
+	},
+
+	async clearMedicalSupplyUsages() {
+		await query("DELETE FROM MedicalSupplyUsage");
 	},
 
 	async clearMedicalSupplyTransactions() {
@@ -906,6 +914,10 @@ export const dbHelper = {
 		await query("DELETE FROM PatientDoctor");
 	},
 
+	async clearPatientNurses() {
+		await query("DELETE FROM PatientNurse");
+	},
+
 	async clearDoctorPatientHistory() {
 		await query("DELETE FROM DoctorPatientHistory");
 	},
@@ -920,6 +932,10 @@ export const dbHelper = {
 
 	async clearPatients() {
 		await query("DELETE FROM Patient");
+	},
+
+	async clearInsurancePayments() {
+		await query("DELETE FROM InsurancePayments");
 	},
 
 	async clearInsuranceCompanies() {
@@ -980,9 +996,9 @@ export const dbHelper = {
 			//   - `PatientHistory.bill_id` references `Bill`, so a test that links
 			//     a bill to an admission (every Reports patient spec does)
 			//     makes `DELETE FROM Bill` fail unless PatientHistory is cleared
-			//     first. `ActivePatientService`, `DrugUsage` and
-			//     `DoctorPatientHistory` also reference PatientHistory and must go
-			//     before it.
+			//     first. `ActivePatientService`, `DrugUsage`,
+			//     `DoctorPatientHistory` and `MedicalSupplyUsage` also reference
+			//     PatientHistory and must go before it.
 			//   - `PriceList` is referenced by Patient, PatientHistory,
 			//     InsuranceCompany, ServicePrice, ShipmentPrice and
 			//     MedicalSupplyShipmentPrice, so it is cleared last.
@@ -990,6 +1006,7 @@ export const dbHelper = {
 			await this.clearDailyStaffAssignments();
 			await this.clearEmployeePaymentPatients();
 			await this.clearDrugUsages();
+			await this.clearMedicalSupplyUsages();
 			await this.clearBillDetails();
 			await this.clearActivePatientServices();
 			await this.clearDoctorPatientHistory();
@@ -998,6 +1015,7 @@ export const dbHelper = {
 			await this.clearBills();
 			await this.clearServiceDrugs();
 			await this.clearServicePrices();
+			await this.clearDoctorServicePrices();
 			await this.clearServices();
 			await this.clearDrugTransactions();
 			await this.clearMedicalSupplyTransactions();
@@ -1009,7 +1027,9 @@ export const dbHelper = {
 			await this.clearDrugCards();
 			await this.clearWarehouses();
 			await this.clearPatientDoctors();
+			await this.clearPatientNurses();
 			await this.clearPatients();
+			await this.clearInsurancePayments();
 			await this.clearInsuranceCompanies();
 			await this.clearEmployeeClockIns();
 			await this.clearEmployeePayments();
