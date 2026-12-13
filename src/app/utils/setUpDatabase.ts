@@ -200,7 +200,7 @@ export async function initDB() {
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			issued_by_user_id INTEGER REFERENCES "User"(user_id)
 		);
-		-- Selective discount/VAT scopes. Declared here as an idempotent ALTER so a fresh install matches an upgraded DB (see the db-migrate baseline migration). Bill.model.recalculateTotal and the reports read these columns.
+		-- Selective discount/VAT scopes. Declared here as an idempotent ALTER so a fresh install matches an upgraded DB (see the db-migrate migrations under src/app/migrations). Bill.model.recalculateTotal and the reports read these columns.
 		ALTER TABLE Bill
 			ADD COLUMN IF NOT EXISTS discount_scope JSONB DEFAULT '["services", "drugs", "supplies", "tests"]',
 			ADD COLUMN IF NOT EXISTS vat_scope_custom JSONB DEFAULT '["services", "drugs", "supplies", "tests"]';
@@ -535,7 +535,7 @@ export async function initDB() {
 		-- Create indexes for DoctorServicePrice
 		CREATE INDEX IF NOT EXISTS idx_doctor_service_price_doctor ON DoctorServicePrice(doctor_id);
 		CREATE INDEX IF NOT EXISTS idx_doctor_service_price_service ON DoctorServicePrice(service_id);
-		-- Reports (Phase 6.11): payroll + clock-in range scans. Part of the db-migrate baseline migration — keep initDB and the baseline in sync.
+		-- Reports (Phase 6.11): payroll + clock-in range scans. Part of the db-migrate migrations under src/app/migrations — keep initDB and the migrations in sync.
 		CREATE INDEX IF NOT EXISTS idx_employee_payment_employee_issued
 			ON EmployeePayment(employee_id, issued_timestamp) WHERE is_void = false;
 		CREATE INDEX IF NOT EXISTS idx_employee_clock_in_employee_clock_in
