@@ -177,12 +177,13 @@ describe("VaultModel (new report endpoints)", () => {
 				wideRange.endDate
 			);
 
-			// Only the syringe supply has out-of-patient transactions:
-			// 50 @ 4.0 (outside shipment 2) + 10 @ 9.0 (check shipment 1)
+			// Only the eye-drops supply has out-of-patient transactions:
+			// 50 @ 4.0 (outside) + 10 @ 9.0 (check) on its shipment;
+			// the syringe supply's only transaction is 'patient' (excluded).
 			expect(rows.length).toBe(1);
 			const profit = rows[0];
 			expect(profit.supply_id).toBe(
-				insertedData.medicalSupplies.disposableSyringe.supply_id
+				insertedData.medicalSupplies.eyeDrops.supply_id
 			);
 			expect(profit.total_quantity_sold).toBe("60");
 			expect(profit.total_revenue).toBe("290.00"); // 50*4 + 10*9

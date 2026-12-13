@@ -197,7 +197,16 @@ describe("ServiceModel", () => {
 			const result = await serviceModel.updateService({
 				service_id: service.service_id,
 				name: "Updated Service",
-				auto_renew: true
+				auto_renew: true,
+				// Current model contract requires prices on update
+				// (full-replace; see ledger adjudication).
+				prices: [
+					{
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
+						price: 100.0,
+						requires_prepayment: false
+					}
+				]
 			});
 
 			expect(result.name).toBe("Updated Service");
@@ -236,7 +245,14 @@ describe("ServiceModel", () => {
 
 			await serviceModel.updateService({
 				service_id: service.service_id,
-				drugs: [drug.drug_id]
+				drugs: [drug.drug_id],
+				prices: [
+					{
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
+						price: 100.0,
+						requires_prepayment: false
+					}
+				]
 			});
 
 			const serviceDrugs = await serviceModel.getServiceDrugs(

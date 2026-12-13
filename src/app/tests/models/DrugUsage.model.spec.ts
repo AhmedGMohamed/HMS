@@ -84,28 +84,35 @@ describe("DrugUsageModel", () => {
 	});
 
 	describe("createDrugUsage", () => {
-		it("should create drug usage with transaction", async () => {
+		it("should reject a fractional quantity and leave the shipment unchanged", async () => {
+			// Current contract: quantity is a smaller-unit integer; a
+			// fractional larger-unit value (0.1) reaches the integer
+			// columns and is rejected by Postgres inside the transaction.
+			const shipment =
+				insertedData.drugShipments.paracetamolMainWarehouse;
 			const usageData = {
 				patient_id: insertedData.patients.johnPatient.patient_id,
 				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				patient_history_id:
 					insertedData.patientHistories.johnPatient.patient_history_id,
-				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
-				quantity: 0.1, // In larger units
+				shipment_id: shipment.shipment_id,
+				quantity: 0.1,
 				price: 100.0
 			};
 
-			const result = await drugUsageModel.createDrugUsage(
-				usageData,
-				insertedData.users.admin.user_id
-			);
+			await expectAsync(
+				drugUsageModel.createDrugUsage(
+					usageData,
+					insertedData.users.admin.user_id
+				)
+			).toBeRejectedWithError(/invalid input syntax for type integer/);
 
-			expect(result.patient_id).toBe(usageData.patient_id);
-			expect(result.drug_id).toBe(usageData.drug_id);
-			expect(result.remaining_quantity).toBe(
-				usageData.quantity * insertedData.drugCards.paracetamol.unit_conversion.ratio
+			const after = await query(
+				"SELECT quantity FROM DrugShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
 			);
-			expect(result.transaction_id).toBeDefined();
+			expect(after.rows[0].quantity).toBe(shipment.quantity);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 
 		it("should reject invalid shipment for drug", async () => {

@@ -30,8 +30,20 @@ describe("PatientModel", () => {
 			// Assert
 			expect(result.rows.length).toBe(3);
 			expect(result.total).toBe(3);
-			expect(result.rows).toContain(insertedData.patients.johnPatient);
-			expect(result.rows).toContain(insertedData.patients.bobJohnson);
+			// Rows carry joined columns (e.g. insurance_company_name), so
+			// match the seeded subset instead of deep-equality containment.
+			expect(result.rows).toContain(
+				jasmine.objectContaining({
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					name: insertedData.patients.johnPatient.name
+				})
+			);
+			expect(result.rows).toContain(
+				jasmine.objectContaining({
+					patient_id: insertedData.patients.bobJohnson.patient_id,
+					name: insertedData.patients.bobJohnson.name
+				})
+			);
 		});
 
 		it("should return empty array when no patients exist", async () => {

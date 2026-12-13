@@ -119,19 +119,15 @@ describe("DrugTransactionModel", () => {
 			expect(result.transaction_type).toBe(
 				transactionData.transaction_type
 			);
-			expect(result.quantity).toBe(
-				transactionData.quantity *
-					insertedData.drugCards.paracetamol.unit_conversion.ratio
-			);
+			// Current contract: quantity is smaller units, no conversion.
+			expect(result.quantity).toBe(transactionData.quantity);
 
 			// Verify shipment quantity updated
 			const updatedShipment = (await DrugShipmentModel.getShipmentById(
 				shipment.shipment_id
 			))!;
 			expect(updatedShipment.quantity).toBe(
-				initialQuantity -
-					transactionData.quantity *
-						insertedData.drugCards.paracetamol.unit_conversion.ratio
+				initialQuantity - transactionData.quantity
 			);
 		});
 

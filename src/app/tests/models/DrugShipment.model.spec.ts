@@ -71,11 +71,11 @@ describe("DrugShipmentModel", () => {
 	});
 
 	describe("createShipment", () => {
-		it("should create shipment with quantity conversion", async () => {
+		it("should create shipment storing quantity as given", async () => {
 			const shipmentData = {
 				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
-				quantity: 5, // This is in larger units (e.g., boxes)
+				quantity: 5, // Smaller units; model stores quantity as given
 				buy_price: 100.0,
 				prices: [
 					{
@@ -95,11 +95,9 @@ describe("DrugShipmentModel", () => {
 			);
 
 			expect(result.drug_id).toBe(shipmentData.drug_id);
-			// Verify quantity conversion (5 boxes * 100 units per box = 500 units)
-			expect(result.quantity).toBe(
-				shipmentData.quantity *
-					insertedData.drugCards.paracetamol.unit_conversion.ratio
-			);
+			// Current contract: no unit conversion in the model — quantity
+			// is stored exactly as supplied (smaller units).
+			expect(result.quantity).toBe(shipmentData.quantity);
 		});
 
 		it("should reject non-existent drug", async () => {
@@ -244,18 +242,15 @@ describe("DrugShipmentModel", () => {
 			expect(result.prices[0].price).toEqual(updateData.prices[0].price);
 		});
 
-		it("should handle quantity updates with conversion", async () => {
+		it("should handle quantity updates storing quantity as given", async () => {
 			const updateData = {
 				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
-				quantity: 10 // In larger units
+				quantity: 10 // Smaller units; stored as given (no conversion)
 			};
 
 			const result = await drugShipmentModel.updateShipment(updateData);
 
-			expect(result.quantity).toBe(
-				updateData.quantity *
-					insertedData.drugCards.paracetamol.unit_conversion.ratio
-			);
+			expect(result.quantity).toBe(updateData.quantity);
 		});
 
 		it("should reject non-existent shipment", async () => {

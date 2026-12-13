@@ -40,8 +40,10 @@ describe("DrugCardController", () => {
 
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
-			expect(Array.isArray(response)).toBeTrue();
-			expect(response.length).toBeGreaterThan(0);
+			// Paginated envelope {data,total,page,pageSize}, not a bare array.
+			expect(Array.isArray(response.data)).toBeTrue();
+			expect(response.data.length).toBeGreaterThan(0);
+			expect(response.total).toBe(insertedData.drugCards.all.length);
 		});
 	});
 
