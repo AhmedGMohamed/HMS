@@ -7,7 +7,6 @@
 	"extraResources": [
 		"dist-electron/electron/preload.cjs",
 		"dist-electron/electron/views/**/*",
-		"dist-electron/electron/utils/**/*",
 		"src/electron/assets/**/*"
 	],
 	"icon": "./src/electron/assets/desktopIcon.png",
