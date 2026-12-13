@@ -160,17 +160,7 @@ describe("ServiceController", () => {
 					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
-					name: "Updated Service",
-					// Current model contract: prices must be supplied on
-					// update (full-replace semantics; see ledger adjudication).
-					prices: [
-						{
-							pricelist_id:
-								insertedData.priceLists.standard.pricelist_id,
-							price: 100.0,
-							requires_prepayment: false
-						}
-					]
+					name: "Updated Service"
 				}
 			};
 
@@ -179,6 +169,8 @@ describe("ServiceController", () => {
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(response.name).toBe("Updated Service");
+			// Partial update (no prices): existing prices preserved.
+			expect(response.prices.length).toBe(3);
 		});
 
 		it("should update service prices", async () => {
@@ -213,21 +205,16 @@ describe("ServiceController", () => {
 					id: insertedData.services.roomService.service_id.toString()
 				},
 				body: {
-					drugs: [insertedData.drugCards.paracetamol.drug_id],
-					prices: [
-						{
-							pricelist_id:
-								insertedData.priceLists.standard.pricelist_id,
-							price: 100.0,
-							requires_prepayment: false
-						}
-					]
+					drugs: [insertedData.drugCards.paracetamol.drug_id]
 				}
 			};
 
 			await serviceController.updateService(mockRequest, mockResponse);
 
 			expect(mockResponse.json).toHaveBeenCalled();
+			const response = mockResponse.json.calls.mostRecent().args[0];
+			// Partial update (no prices): existing prices preserved.
+			expect(response.prices.length).toBe(3);
 		});
 	});
 

@@ -197,20 +197,13 @@ describe("ServiceModel", () => {
 			const result = await serviceModel.updateService({
 				service_id: service.service_id,
 				name: "Updated Service",
-				auto_renew: true,
-				// Current model contract requires prices on update
-				// (full-replace; see ledger adjudication).
-				prices: [
-					{
-						pricelist_id: insertedData.priceLists.standard.pricelist_id,
-						price: 100.0,
-						requires_prepayment: false
-					}
-				]
+				auto_renew: true
 			});
 
 			expect(result.name).toBe("Updated Service");
 			expect(result.auto_renew).toBeTrue();
+			// Partial update (no prices): existing prices are preserved.
+			expect(result.prices.length).toBe(3);
 		});
 
 		it("should update service prices", async () => {
@@ -245,14 +238,7 @@ describe("ServiceModel", () => {
 
 			await serviceModel.updateService({
 				service_id: service.service_id,
-				drugs: [drug.drug_id],
-				prices: [
-					{
-						pricelist_id: insertedData.priceLists.standard.pricelist_id,
-						price: 100.0,
-						requires_prepayment: false
-					}
-				]
+				drugs: [drug.drug_id]
 			});
 
 			const serviceDrugs = await serviceModel.getServiceDrugs(
@@ -260,6 +246,42 @@ describe("ServiceModel", () => {
 			);
 			expect(serviceDrugs.length).toBe(1);
 			expect(serviceDrugs.some((d) => d.drug_id === drug.drug_id)).toBeTrue();
+			// Partial update (no prices): existing prices are preserved.
+			const after = await serviceModel.getServiceById(service.service_id);
+			expect(after.prices.length).toBe(3);
+		});
+
+		it("should apply a full payload (details, prices and drugs together)", async () => {
+			const service = insertedData.services.roomService;
+
+			const result = await serviceModel.updateService({
+				service_id: service.service_id,
+				name: "Fully Updated Service",
+				auto_renew: false,
+				prices: [
+					{
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
+						price: 200.0,
+						requires_prepayment: true,
+						prepayment_type: "fixed",
+						prepayment_amount: 50.0
+					}
+				],
+				drugs: [insertedData.drugCards.insulin.drug_id]
+			});
+
+			expect(result.name).toBe("Fully Updated Service");
+			expect(result.auto_renew).toBeFalse();
+			// Full-replace: only the submitted pricelist price remains.
+			expect(result.prices.length).toBe(1);
+			expect(parseFloat(result.prices[0].price as unknown as string)).toBe(200);
+			const serviceDrugs = await serviceModel.getServiceDrugs(
+				service.service_id
+			);
+			expect(serviceDrugs.length).toBe(1);
+			expect(serviceDrugs[0].drug_id).toBe(
+				insertedData.drugCards.insulin.drug_id
+			);
 		});
 
 		it("should roll back rename and price changes when drug association fails", async () => {

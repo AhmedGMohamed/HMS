@@ -309,17 +309,20 @@ export class ServiceModel {
 					price.prepayment_amount || null
 				]);
 			}
-		}
 
-		// Full-replace: delete any ServicePrice rows not in the submitted
-		// set so unchecking a list in the UI actually removes its price.
-		const submittedPricelistIds = serviceData.prices.map(
-			(p) => p.pricelist_id
-		);
-		await exec(
-			`DELETE FROM ServicePrice WHERE service_id = $1 AND pricelist_id != ALL($2::int[])`,
-			[serviceData.service_id, submittedPricelistIds]
-		);
+			// Full-replace: delete any ServicePrice rows not in the submitted
+			// set so unchecking a list in the UI actually removes its price.
+			// Guarded by `prices` being provided: partial updates (name-only,
+			// drugs-only) must preserve existing prices, not crash on
+			// `prices.map` of undefined.
+			const submittedPricelistIds = serviceData.prices.map(
+				(p) => p.pricelist_id
+			);
+			await exec(
+				`DELETE FROM ServicePrice WHERE service_id = $1 AND pricelist_id != ALL($2::int[])`,
+				[serviceData.service_id, submittedPricelistIds]
+			);
+		}
 
 		// Handle drug associations if provided
 		if (serviceData.drugs !== undefined) {
