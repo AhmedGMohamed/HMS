@@ -1,5 +1,11 @@
 import bcrypt from "bcryptjs";
-import { query, pgPool } from "../../models/database/connection.js";
+import {
+	query,
+	pgPool,
+	withTransaction,
+	executorFromClient,
+	type QueryExecutor
+} from "../../models/database/connection.js";
 import { Patient, PatientHistory } from "../../utils/types/patients.js";
 import { Permission, Role, User } from "../../utils/types/users.js";
 import {
@@ -896,6 +902,33 @@ const CLEAR_DATABASE_TABLES = [
 	"VaultManualPayment"
 ] as const;
 
+/**
+ * Seed password hashes, computed once per process. Reseeding runs before
+ * nearly every suite, and bcrypt at cost 10 dominated that wall-time;
+ * the seeded plaintext passwords under test are unchanged.
+ */
+let seedPasswordHashesPromise: Promise<{
+	admin: string;
+	user: string;
+	limited: string;
+	system: string;
+}> | null = null;
+
+function getSeedPasswordHashes() {
+	if (!seedPasswordHashesPromise) {
+		seedPasswordHashesPromise = (async () => {
+			const [admin, user, limited, system] = await Promise.all([
+				bcrypt.hash("admin_hash", 10),
+				bcrypt.hash("user_hash", 10),
+				bcrypt.hash("limited_hash", 10),
+				bcrypt.hash("system_hash", 10)
+			]);
+			return { admin, user, limited, system };
+		})();
+	}
+	return seedPasswordHashesPromise;
+}
+
 export const dbHelper = {
 	async getUsers(): Promise<User[]> {
 		try {
@@ -908,10 +941,10 @@ export const dbHelper = {
 		}
 	},
 	// Core System Tables
-	async seedRoles(): Promise<Role[]> {
+	async seedRoles(exec: QueryExecutor = query): Promise<Role[]> {
 		// Specs address roles by name (`roles.admin`, `roles.system`, ...),
 		// so the System (automation) role's position here does not matter.
-		const result = await query(`
+		const result = await exec(`
             INSERT INTO Role (name, is_system) VALUES 
             ('Admin', FALSE), ('User', FALSE), ('Limited User', FALSE),
             ('System', TRUE)
@@ -920,13 +953,13 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedPermissions(): Promise<Permission[]> {
+	async seedPermissions(exec: QueryExecutor = query): Promise<Permission[]> {
 		// Exactly the 20 production permissions, in the production seed
 		// order (migrations `20261213170807-seed-baseline-data` up.sql /
 		// setUpDatabase.ts). The previous list had 17 entries with a
 		// duplicate `manage_employees` and was missing `manage_supplies`,
 		// `manage_shipments`, `manage_insurance` and `view_reports`.
-		const result = await query(`
+		const result = await exec(`
             INSERT INTO Permission (feature_name, description) VALUES
 			('view_dashboard', 'Can view admin dashboard and statistics'),
             ('manage_patients', 'Can manage patient records'),
@@ -955,14 +988,15 @@ export const dbHelper = {
 
 	async seedRolePermissions(
 		roleId: Role["role_id"],
-		permissionsIds: Permission["permission_id"][]
+		permissionsIds: Permission["permission_id"][],
+		exec: QueryExecutor = query
 	) {
 		let paramArray: string[] = [];
 		permissionsIds.forEach((_, ind) => {
 			paramArray.push(`($1, $${ind + 2})`);
 		});
 
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO RolePermission (role_id, permission_id) VALUES
 			${paramArray.join(", ")}
@@ -976,9 +1010,11 @@ export const dbHelper = {
 	async seedUsers(
 		adminRoleId: number,
 		userRoleId: number,
-		limitedRoleId: number
+		limitedRoleId: number,
+		exec: QueryExecutor = query
 	): Promise<User[]> {
-		const result = await query(
+		const passwordHashes = await getSeedPasswordHashes();
+		const result = await exec(
 			`
             INSERT INTO "User" (username, password_hash, role_id, is_system)
             VALUES
@@ -992,18 +1028,18 @@ export const dbHelper = {
 				adminRoleId,
 				userRoleId,
 				limitedRoleId,
-				await bcrypt.hash("admin_hash", 10),
-				await bcrypt.hash("user_hash", 10),
-				await bcrypt.hash("limited_hash", 10),
-				await bcrypt.hash("system_hash", 10)
+				passwordHashes.admin,
+				passwordHashes.user,
+				passwordHashes.limited,
+				passwordHashes.system
 			]
 		);
 		return result.rows;
 	},
 
 	// Employee Management
-	async seedEmployees() {
-		const result = await query(`
+	async seedEmployees(exec: QueryExecutor = query) {
+		const result = await exec(`
             INSERT INTO Employee (
                 name, phone, is_facility_employee, hire_date, is_active, employee_type,
                 base_pay, extra_amount, extra_payment_type, per_patient_payment_type,
@@ -1024,8 +1060,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedDoctors(doctorEmployeeIds: number[]) {
-		const result = await query(
+	async seedDoctors(doctorEmployeeIds: number[], exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO Doctor (
                 doctor_id, doctor_type, is_active, daily_pay,
@@ -1040,8 +1076,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedEmployeePayments(employeeIds: number[], userId: number) {
-		const result = await query(
+	async seedEmployeePayments(employeeIds: number[], userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO EmployeePayment (
                 employee_id, payment_amount, payment_type,
@@ -1057,8 +1093,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedEmployeeClockIns(employeeIds: number[]) {
-		const result = await query(
+	async seedEmployeeClockIns(employeeIds: number[], exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO EmployeeClockIn (
                 employee_id, clock_in, clock_out, pay_deduction
@@ -1073,8 +1109,8 @@ export const dbHelper = {
 	},
 
 	// Patient Management
-	async seedInsuranceCompanies() {
-		const result = await query(`
+	async seedInsuranceCompanies(exec: QueryExecutor = query) {
+		const result = await exec(`
             INSERT INTO InsuranceCompany (name, contact_info)
             VALUES 
             ('MediCare Insurance', '{"phone": "1234567890", "email": "contact@medicare.com"}'),
@@ -1086,9 +1122,10 @@ export const dbHelper = {
 	async seedPatients(
 		referringDoctorId: number | null,
 		insuranceId: number,
-		userId: number
+		userId: number,
+		exec: QueryExecutor = query
 	): Promise<Patient[]> {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO Patient (
                 name, gender, phone, address, payment_type,
@@ -1109,8 +1146,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedPatientHistory(patientIds: number[]): Promise<PatientHistory[]> {
-		const result = await query(
+	async seedPatientHistory(patientIds: number[], exec: QueryExecutor = query): Promise<PatientHistory[]> {
+		const result = await exec(
 			`
             INSERT INTO PatientHistory (
                 patient_id, quick_check, diagnosis,
@@ -1128,8 +1165,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedPatientDoctors(patientId: number, doctorIds: number[]) {
-		const result = await query(
+	async seedPatientDoctors(patientId: number, doctorIds: number[], exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO PatientDoctor (patient_id, doctor_id)
             VALUES ($1, $2), ($1, $3)
@@ -1141,8 +1178,8 @@ export const dbHelper = {
 	},
 
 	// Pharmacy Management
-	async seedWarehouses() {
-		const result = await query(`
+	async seedWarehouses(exec: QueryExecutor = query) {
+		const result = await exec(`
             INSERT INTO Warehouse (name, location)
             VALUES 
             ('Main Warehouse', 'Building A, Floor 1'),
@@ -1152,8 +1189,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedDrugCards(userId: number) {
-		const result = await query(
+	async seedDrugCards(userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO DrugCard (
                 name, manufacturer, provider, is_obligatory_continuous,
@@ -1182,9 +1219,10 @@ export const dbHelper = {
 	async seedDrugShipments(
 		drugIds: number[],
 		warehouseIds: number[],
-		userId: number
+		userId: number,
+		exec: QueryExecutor = query
 	) {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO DrugShipment (
                 drug_id, warehouse_id, buy_quantity, quantity,
@@ -1204,12 +1242,13 @@ export const dbHelper = {
 	async seedShipmentPrices(
 		shipments: any[],
 		priceLists: any[],
-		specificDrugId: number
+		specificDrugId: number,
+		exec: QueryExecutor = query
 	): Promise<ShipmentPrice[]> {
 		const results = [];
 		for (const shipment of shipments) {
 			for (const priceList of priceLists) {
-				const result = await query(
+				const result = await exec(
 					`
                     INSERT INTO ShipmentPrice (
                         shipment_id, pricelist_id, price,
@@ -1232,8 +1271,8 @@ export const dbHelper = {
 		return results;
 	},
 
-	async seedDrugTransactions(shipmentIds: number[], userId: number) {
-		const result = await query(
+	async seedDrugTransactions(shipmentIds: number[], userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO DrugTransaction (
                 shipment_id, transaction_type, quantity,
@@ -1253,9 +1292,10 @@ export const dbHelper = {
 		drugId: number,
 		transactionId: number,
 		quantity: number,
-		lastAdministered?: Date
+		lastAdministered?: Date,
+		exec: QueryExecutor = query
 	) {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO DrugUsage (
                 patient_id,
@@ -1280,8 +1320,8 @@ export const dbHelper = {
 	},
 
 	// Medical Supplies
-	async seedMedicalSupplies(userId: number) {
-		const result = await query(
+	async seedMedicalSupplies(userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO MedicalSupply (
                 name, manufacturer, provider,
@@ -1299,9 +1339,10 @@ export const dbHelper = {
 	async seedMedicalSupplyShipments(
 		supplyIds: number[],
 		warehouseIds: number[],
-		userId: number
+		userId: number,
+		exec: QueryExecutor = query
 	) {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO MedicalSupplyShipment (
                 supply_id, warehouse_id, buy_quantity, quantity,
@@ -1316,8 +1357,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedMedicalSupplyTransactions(shipmentIds: number[], userId: number) {
-		const result = await query(
+	async seedMedicalSupplyTransactions(shipmentIds: number[], userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO MedicalSupplyTransaction (
                 shipment_id, transaction_type, quantity,
@@ -1334,8 +1375,8 @@ export const dbHelper = {
 	},
 
 	// Services and Pricing
-	async seedPriceLists(): Promise<PriceList[]> {
-		const result = await query(`
+	async seedPriceLists(exec: QueryExecutor = query): Promise<PriceList[]> {
+		const result = await exec(`
             INSERT INTO PriceList (name, is_default)
             VALUES 
             ('Standard', true),
@@ -1346,8 +1387,8 @@ export const dbHelper = {
 		return result.rows;
 	},
 
-	async seedServices(): Promise<Service[]> {
-		const result = await query(`
+	async seedServices(exec: QueryExecutor = query): Promise<Service[]> {
+		const result = await exec(`
             INSERT INTO Service (
                 name, auto_renew, auto_add_on_admission, service_type
             ) VALUES 
@@ -1362,12 +1403,13 @@ export const dbHelper = {
 
 	async seedServicePrices(
 		services: any[],
-		priceLists: any[]
+		priceLists: any[],
+		exec: QueryExecutor = query
 	): Promise<ServicePrice[]> {
 		const results = [];
 		for (const service of services) {
 			for (const priceList of priceLists) {
-				const result = await query(
+				const result = await exec(
 					`
                     INSERT INTO ServicePrice (
                         service_id, pricelist_id, price,
@@ -1392,9 +1434,10 @@ export const dbHelper = {
 
 	async seedServiceDrugs(
 		serviceId: number,
-		drugIds: number[]
+		drugIds: number[],
+		exec: QueryExecutor = query
 	): Promise<ServiceDrug[]> {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO ServiceDrug (service_id, drug_id)
             VALUES ($1, $2), ($1, $3), ($1, $4)
@@ -1407,9 +1450,10 @@ export const dbHelper = {
 
 	async seedActivePatientServices(
 		patientIds: number[],
-		serviceIds: number[]
+		serviceIds: number[],
+		exec: QueryExecutor = query
 	) {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO ActivePatientService (
                 patient_id, service_id, start_date, is_active
@@ -1429,8 +1473,8 @@ export const dbHelper = {
 		);
 		return result.rows;
 	}, // Billing Management
-	async seedBills(patientIds: number[], userId: number) {
-		const result = await query(
+	async seedBills(patientIds: number[], userId: number, exec: QueryExecutor = query) {
+		const result = await exec(
 			`
             INSERT INTO Bill (
                 patient_id, total_amount, paid_amount,
@@ -1457,9 +1501,10 @@ export const dbHelper = {
 		billIds: number[],
 		serviceIds: number[],
 		shipmentIds: number[],
-		activeServiceIds: number[] = []
+		activeServiceIds: number[] = [],
+		exec: QueryExecutor = query
 	) {
-		const result = await query(
+		const result = await exec(
 			`
             INSERT INTO BillDetail (
                 bill_id, service_id, active_service_id, drug_shipment_id,
@@ -1485,307 +1530,331 @@ export const dbHelper = {
 
 	// Main Seeding Function
 	async seedDatabase(): Promise<TestData> {
+		overridePgDate();
+		// Must run before the transaction: `HMS_test` may predate the
+		// Phase 6.12 columns.
+		await this.ensureAdminSchema();
 		try {
-			overridePgDate();
-			// Must run before the transaction: `HMS_test` may predate the
-			// Phase 6.12 columns.
-			await this.ensureAdminSchema();
-			await query("BEGIN");
+			return await withTransaction(async (client) => {
+				const exec = executorFromClient(client);
 
-			// Seed core system tables. Every row another step depends on
-			// is resolved by its natural name, never by position.
-			const roleRows = await this.seedRoles();
-			const adminRole = requireRow(
-				roleRows.find((r) => r.name === "Admin"),
-				"role Admin"
-			);
-			const userRole = requireRow(
-				roleRows.find((r) => r.name === "User"),
-				"role User"
-			);
-			const limitedUserRole = requireRow(
-				roleRows.find((r) => r.name === "Limited User"),
-				"role Limited User"
-			);
-			const permissionRows = await this.seedPermissions();
-			const permissionByFeature = (feature: string) =>
-				requireRow(
-					permissionRows.find((p) => p.feature_name === feature),
-					`permission ${feature}`
+				// Seed core system tables. Every row another step depends on
+				// is resolved by its natural name, never by position.
+				const roleRows = await this.seedRoles(exec);
+				const adminRole = requireRow(
+					roleRows.find((r) => r.name === "Admin"),
+					"role Admin"
 				);
-			const permissionIds: Permission["permission_id"][] =
-				permissionRows.map((p) => p.permission_id);
-			await this.seedRolePermissions(adminRole.role_id, permissionIds);
-			await this.seedRolePermissions(userRole.role_id, [
-				permissionByFeature("view_dashboard").permission_id,
-				permissionByFeature("manage_patients").permission_id,
-				permissionByFeature("manage_services").permission_id,
-				permissionByFeature("manage_billing").permission_id
-			]);
-			const userRows = await this.seedUsers(
-				adminRole.role_id,
-				userRole.role_id,
-				limitedUserRole.role_id
-			);
-			const adminUser = requireRow(
-				userRows.find((u) => u.username === "admin"),
-				"user admin"
-			);
-
-			// Seed employee-related tables
-			const employeeRows = await this.seedEmployees();
-			const employeeByName = (name: string) =>
-				requireRow(
-					employeeRows.find((e) => e.name === name),
-					`employee ${name}`
+				const userRole = requireRow(
+					roleRows.find((r) => r.name === "User"),
+					"role User"
 				);
-			const johnSmithEmployee = employeeByName("Dr. John Smith");
-			const sarahJohnsonEmployee = employeeByName("Dr. Sarah Johnson");
-			const maryBrownEmployee = employeeByName("Nurse Mary Brown");
-			const jamesWilsonEmployee = employeeByName("Nurse James Wilson");
-			const doctorRows = await this.seedDoctors([
-				johnSmithEmployee.employee_id,
-				sarahJohnsonEmployee.employee_id
-			]);
-			const sarahJohnsonDoctor = requireRow(
-				doctorRows.find(
-					(d) => d.doctor_id === sarahJohnsonEmployee.employee_id
-				),
-				"doctor for Dr. Sarah Johnson"
-			);
+				const limitedUserRole = requireRow(
+					roleRows.find((r) => r.name === "Limited User"),
+					"role Limited User"
+				);
+				const permissionRows = await this.seedPermissions(exec);
+				const permissionByFeature = (feature: string) =>
+					requireRow(
+						permissionRows.find((p) => p.feature_name === feature),
+						`permission ${feature}`
+					);
+				const permissionIds: Permission["permission_id"][] =
+					permissionRows.map((p) => p.permission_id);
+				await this.seedRolePermissions(adminRole.role_id, permissionIds, exec);
+				await this.seedRolePermissions(userRole.role_id, [
+					permissionByFeature("view_dashboard").permission_id,
+					permissionByFeature("manage_patients").permission_id,
+					permissionByFeature("manage_services").permission_id,
+					permissionByFeature("manage_billing").permission_id
+				],
+		exec
+	);
+				const userRows = await this.seedUsers(
+					adminRole.role_id,
+					userRole.role_id,
+					limitedUserRole.role_id,
+					exec
+				);
+				const adminUser = requireRow(
+					userRows.find((u) => u.username === "admin"),
+					"user admin"
+				);
 
-			await this.seedEmployeePayments(
-				[johnSmithEmployee.employee_id, maryBrownEmployee.employee_id],
-				adminUser.user_id
-			);
-
-			await this.seedEmployeeClockIns([
-				maryBrownEmployee.employee_id,
-				jamesWilsonEmployee.employee_id
-			]);
-
-			// Seed patient-related tables
-			const insuranceCompanyRows = await this.seedInsuranceCompanies();
-			const medicareInsurance = requireRow(
-				insuranceCompanyRows.find(
-					(c) => c.name === "MediCare Insurance"
-				),
-				"insurance company MediCare Insurance"
-			);
-			const patientRows: Patient[] = await this.seedPatients(
-				sarahJohnsonDoctor.doctor_id,
-				medicareInsurance.insurance_id,
-				adminUser.user_id
-			);
-			const johnPatient = requireRow(
-				patientRows.find((p) => p.name === "John Patient"),
-				"patient John Patient"
-			);
-			const bobJohnsonPatient = requireRow(
-				patientRows.find((p) => p.name === "Bob Johnson"),
-				"patient Bob Johnson"
-			);
-
-			const patientHistoryRows = await this.seedPatientHistory(
-				patientRows.map((p) => p.patient_id)
-			);
-
-			await this.seedPatientDoctors(
-				johnPatient.patient_id,
-				doctorRows.map((d) => d.doctor_id)
-			);
-
-			// Seed pharmacy-related tables
-			const priceListRows = await this.seedPriceLists();
-			const warehouseRows = await this.seedWarehouses();
-			const mainWarehouse = requireRow(
-				warehouseRows.find((w) => w.name === "Main Warehouse"),
-				"warehouse Main Warehouse"
-			);
-			const emergencyStorage = requireRow(
-				warehouseRows.find((w) => w.name === "Emergency Storage"),
-				"warehouse Emergency Storage"
-			);
-			const drugCardRows = await this.seedDrugCards(adminUser.user_id);
-			const paracetamolCard = requireRow(
-				drugCardRows.find((d) => d.name === "Paracetamol"),
-				"drug card Paracetamol"
-			);
-			const insulinCard = requireRow(
-				drugCardRows.find((d) => d.name === "Insulin"),
-				"drug card Insulin"
-			);
-
-			const drugShipmentRows = await this.seedDrugShipments(
-				drugCardRows.map((d) => d.drug_id),
-				warehouseRows.map((w) => w.warehouse_id),
-				adminUser.user_id
-			);
-			const shipmentByDrugAndWarehouse = (
-				drugId: number,
-				warehouseId: number
-			) =>
-				requireRow(
-					drugShipmentRows.find(
-						(s) =>
-							s.drug_id === drugId &&
-							s.warehouse_id === warehouseId
+				// Seed employee-related tables
+				const employeeRows = await this.seedEmployees(exec);
+				const employeeByName = (name: string) =>
+					requireRow(
+						employeeRows.find((e) => e.name === name),
+						`employee ${name}`
+					);
+				const johnSmithEmployee = employeeByName("Dr. John Smith");
+				const sarahJohnsonEmployee = employeeByName("Dr. Sarah Johnson");
+				const maryBrownEmployee = employeeByName("Nurse Mary Brown");
+				const jamesWilsonEmployee = employeeByName("Nurse James Wilson");
+				const doctorRows = await this.seedDoctors([
+					johnSmithEmployee.employee_id,
+					sarahJohnsonEmployee.employee_id
+				],
+		exec
+	);
+				const sarahJohnsonDoctor = requireRow(
+					doctorRows.find(
+						(d) => d.doctor_id === sarahJohnsonEmployee.employee_id
 					),
-					`drug shipment drug ${drugId} warehouse ${warehouseId}`
+					"doctor for Dr. Sarah Johnson"
 				);
-			const paracetamolMainShipment = shipmentByDrugAndWarehouse(
-				paracetamolCard.drug_id,
-				mainWarehouse.warehouse_id
-			);
-			const insulinEmergencyShipment = shipmentByDrugAndWarehouse(
-				insulinCard.drug_id,
-				emergencyStorage.warehouse_id
-			);
 
-			const shipmentPriceRows = await this.seedShipmentPrices(
-				drugShipmentRows,
-				priceListRows,
-				paracetamolCard.drug_id
-			);
+				await this.seedEmployeePayments(
+					[johnSmithEmployee.employee_id, maryBrownEmployee.employee_id],
+					adminUser.user_id,
+					exec
+				);
 
-			const drugTransactionRows = await this.seedDrugTransactions(
-				drugShipmentRows.map((s) => s.shipment_id),
-				adminUser.user_id
-			);
-			const transactionByShipmentAndType = (
-				shipmentId: number,
-				transactionType: string
-			) =>
-				requireRow(
-					drugTransactionRows.find(
-						(t) =>
-							t.shipment_id === shipmentId &&
-							t.transaction_type === transactionType
+				await this.seedEmployeeClockIns([
+					maryBrownEmployee.employee_id,
+					jamesWilsonEmployee.employee_id
+				],
+		exec
+	);
+
+				// Seed patient-related tables
+				const insuranceCompanyRows = await this.seedInsuranceCompanies(exec);
+				const medicareInsurance = requireRow(
+					insuranceCompanyRows.find(
+						(c) => c.name === "MediCare Insurance"
 					),
-					`drug transaction shipment ${shipmentId} type ${transactionType}`
+					"insurance company MediCare Insurance"
 				);
-			const paracetamolPatientTransaction =
-				transactionByShipmentAndType(
-					paracetamolMainShipment.shipment_id,
-					"patient"
+				const patientRows: Patient[] = await this.seedPatients(
+					sarahJohnsonDoctor.doctor_id,
+					medicareInsurance.insurance_id,
+					adminUser.user_id,
+					exec
 				);
-			const insulinOutsideTransaction = transactionByShipmentAndType(
-				insulinEmergencyShipment.shipment_id,
-				"outside"
-			);
+				const johnPatient = requireRow(
+					patientRows.find((p) => p.name === "John Patient"),
+					"patient John Patient"
+				);
+				const bobJohnsonPatient = requireRow(
+					patientRows.find((p) => p.name === "Bob Johnson"),
+					"patient Bob Johnson"
+				);
 
-			// Create a usage for an obligatory continuous drug with remaining quantity
-			const continuousDrugUsage = await this.seedDrugUsage(
-				johnPatient.patient_id,
-				paracetamolCard.drug_id,
-				insulinOutsideTransaction.transaction_id,
-				50, // remaining quantity in smaller units
-				new Date(Date.now() - 24 * 60 * 60 * 1000) // last administered 24 hours ago
-			);
-
-			// Create a usage for a completed drug course
-			const completedDrugUsage = await this.seedDrugUsage(
-				johnPatient.patient_id,
-				insulinCard.drug_id,
-				insulinOutsideTransaction.transaction_id,
-				0, // no remaining quantity
-				new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // last administered a week ago
-			);
-
-			// Create a usage for a newly prescribed drug
-			const newDrugUsage = await this.seedDrugUsage(
-				bobJohnsonPatient.patient_id,
-				paracetamolCard.drug_id,
-				paracetamolPatientTransaction.transaction_id,
-				100, // full quantity remaining
-				undefined // not yet administered
-			);
-
-			// Seed service-related tables
-			const serviceRows = await this.seedServices();
-			const monitoringService = requireRow(
-				serviceRows.find((s) => s.name === "Monitoring"),
-				"service Monitoring"
-			);
-			const servicePriceRows = await this.seedServicePrices(
-				serviceRows,
-				priceListRows
-			);
-
-			const serviceDrugRows = await this.seedServiceDrugs(
-				monitoringService.service_id,
-				drugCardRows.map((d) => d.drug_id)
-			);
-
-			const activePatientServiceRows =
-				await this.seedActivePatientServices(
+				const patientHistoryRows = await this.seedPatientHistory(
 					patientRows.map((p) => p.patient_id),
-					serviceRows.map((s) => s.service_id)
+					exec
 				);
 
-			// Seed billing-related tables
-			const billRows = await this.seedBills(
-				patientRows.map((p) => p.patient_id),
-				adminUser.user_id
-			);
+				await this.seedPatientDoctors(
+					johnPatient.patient_id,
+					doctorRows.map((d) => d.doctor_id),
+					exec
+				);
 
-			const billDetailRows = await this.seedBillDetails(
-				billRows.map((b) => b.bill_id),
-				serviceRows.map((s) => s.service_id),
-				drugShipmentRows.map((s) => s.shipment_id),
-				activePatientServiceRows.map((s) => s.active_service_id)
-			);
+				// Seed pharmacy-related tables
+				const priceListRows = await this.seedPriceLists(exec);
+				const warehouseRows = await this.seedWarehouses(exec);
+				const mainWarehouse = requireRow(
+					warehouseRows.find((w) => w.name === "Main Warehouse"),
+					"warehouse Main Warehouse"
+				);
+				const emergencyStorage = requireRow(
+					warehouseRows.find((w) => w.name === "Emergency Storage"),
+					"warehouse Emergency Storage"
+				);
+				const drugCardRows = await this.seedDrugCards(adminUser.user_id, exec);
+				const paracetamolCard = requireRow(
+					drugCardRows.find((d) => d.name === "Paracetamol"),
+					"drug card Paracetamol"
+				);
+				const insulinCard = requireRow(
+					drugCardRows.find((d) => d.name === "Insulin"),
+					"drug card Insulin"
+				);
 
-			// Seed medical supply tables
-			const medicalSupplyRows = await this.seedMedicalSupplies(
-				adminUser.user_id
-			);
-
-			const medicalSupplyShipmentRows =
-				await this.seedMedicalSupplyShipments(
-					medicalSupplyRows.map((s) => s.supply_id),
+				const drugShipmentRows = await this.seedDrugShipments(
+					drugCardRows.map((d) => d.drug_id),
 					warehouseRows.map((w) => w.warehouse_id),
-					adminUser.user_id
+					adminUser.user_id,
+					exec
+				);
+				const shipmentByDrugAndWarehouse = (
+					drugId: number,
+					warehouseId: number
+				) =>
+					requireRow(
+						drugShipmentRows.find(
+							(s) =>
+								s.drug_id === drugId &&
+								s.warehouse_id === warehouseId
+						),
+						`drug shipment drug ${drugId} warehouse ${warehouseId}`
+					);
+				const paracetamolMainShipment = shipmentByDrugAndWarehouse(
+					paracetamolCard.drug_id,
+					mainWarehouse.warehouse_id
+				);
+				const insulinEmergencyShipment = shipmentByDrugAndWarehouse(
+					insulinCard.drug_id,
+					emergencyStorage.warehouse_id
 				);
 
-			const medicalSupplyTransactionRows =
-				await this.seedMedicalSupplyTransactions(
-					medicalSupplyShipmentRows.map((s) => s.shipment_id),
-					adminUser.user_id
+				const shipmentPriceRows = await this.seedShipmentPrices(
+					drugShipmentRows,
+					priceListRows,
+					paracetamolCard.drug_id,
+					exec
 				);
 
-			await query("COMMIT");
+				const drugTransactionRows = await this.seedDrugTransactions(
+					drugShipmentRows.map((s) => s.shipment_id),
+					adminUser.user_id,
+					exec
+				);
+				const transactionByShipmentAndType = (
+					shipmentId: number,
+					transactionType: string
+				) =>
+					requireRow(
+						drugTransactionRows.find(
+							(t) =>
+								t.shipment_id === shipmentId &&
+								t.transaction_type === transactionType
+						),
+						`drug transaction shipment ${shipmentId} type ${transactionType}`
+					);
+				const paracetamolPatientTransaction =
+					transactionByShipmentAndType(
+						paracetamolMainShipment.shipment_id,
+						"patient"
+					);
+				const insulinOutsideTransaction = transactionByShipmentAndType(
+					insulinEmergencyShipment.shipment_id,
+					"outside"
+				);
 
-			return buildNamedFixtures({
-				roleRows,
-				permissionRows,
-				userRows,
-				employeeRows,
-				doctorRows,
-				insuranceCompanyRows,
-				patientRows,
-				patientHistoryRows,
-				warehouseRows,
-				drugCardRows,
-				drugShipmentRows,
-				shipmentPriceRows,
-				drugTransactionRows,
-				continuousDrugUsage,
-				completedDrugUsage,
-				newDrugUsage,
-				priceListRows,
-				serviceRows,
-				servicePriceRows,
-				serviceDrugRows,
-				activePatientServiceRows,
-				billRows,
-				billDetailRows,
-				medicalSupplyRows,
-				medicalSupplyShipmentRows,
-				medicalSupplyTransactionRows
+				// Create a usage for an obligatory continuous drug with remaining quantity
+				const continuousDrugUsage = await this.seedDrugUsage(
+					johnPatient.patient_id,
+					paracetamolCard.drug_id,
+					insulinOutsideTransaction.transaction_id,
+					50, // remaining quantity in smaller units
+					new Date(Date.now() - 24 * 60 * 60 * 1000), // last administered 24 hours ago
+					exec
+				);
+
+				// Create a usage for a completed drug course
+				const completedDrugUsage = await this.seedDrugUsage(
+					johnPatient.patient_id,
+					insulinCard.drug_id,
+					insulinOutsideTransaction.transaction_id,
+					0, // no remaining quantity
+					new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), // last administered a week ago
+					exec
+				);
+
+				// Create a usage for a newly prescribed drug
+				const newDrugUsage = await this.seedDrugUsage(
+					bobJohnsonPatient.patient_id,
+					paracetamolCard.drug_id,
+					paracetamolPatientTransaction.transaction_id,
+					100, // full quantity remaining
+					undefined, // not yet administered
+					exec
+				);
+
+				// Seed service-related tables
+				const serviceRows = await this.seedServices(exec);
+				const monitoringService = requireRow(
+					serviceRows.find((s) => s.name === "Monitoring"),
+					"service Monitoring"
+				);
+				const servicePriceRows = await this.seedServicePrices(
+					serviceRows,
+					priceListRows,
+					exec
+				);
+
+				const serviceDrugRows = await this.seedServiceDrugs(
+					monitoringService.service_id,
+					drugCardRows.map((d) => d.drug_id),
+					exec
+				);
+
+				const activePatientServiceRows =
+					await this.seedActivePatientServices(
+						patientRows.map((p) => p.patient_id),
+						serviceRows.map((s) => s.service_id),
+						exec
+					);
+
+				// Seed billing-related tables
+				const billRows = await this.seedBills(
+					patientRows.map((p) => p.patient_id),
+					adminUser.user_id,
+					exec
+				);
+
+				const billDetailRows = await this.seedBillDetails(
+					billRows.map((b) => b.bill_id),
+					serviceRows.map((s) => s.service_id),
+					drugShipmentRows.map((s) => s.shipment_id),
+					activePatientServiceRows.map((s) => s.active_service_id),
+					exec
+				);
+
+				// Seed medical supply tables
+				const medicalSupplyRows = await this.seedMedicalSupplies(
+					adminUser.user_id,
+					exec
+				);
+
+				const medicalSupplyShipmentRows =
+					await this.seedMedicalSupplyShipments(
+						medicalSupplyRows.map((s) => s.supply_id),
+						warehouseRows.map((w) => w.warehouse_id),
+						adminUser.user_id,
+						exec
+					);
+
+				const medicalSupplyTransactionRows =
+					await this.seedMedicalSupplyTransactions(
+						medicalSupplyShipmentRows.map((s) => s.shipment_id),
+						adminUser.user_id,
+						exec
+					);
+
+				return buildNamedFixtures({
+					roleRows,
+					permissionRows,
+					userRows,
+					employeeRows,
+					doctorRows,
+					insuranceCompanyRows,
+					patientRows,
+					patientHistoryRows,
+					warehouseRows,
+					drugCardRows,
+					drugShipmentRows,
+					shipmentPriceRows,
+					drugTransactionRows,
+					continuousDrugUsage,
+					completedDrugUsage,
+					newDrugUsage,
+					priceListRows,
+					serviceRows,
+					servicePriceRows,
+					serviceDrugRows,
+					activePatientServiceRows,
+					billRows,
+					billDetailRows,
+					medicalSupplyRows,
+					medicalSupplyShipmentRows,
+					medicalSupplyTransactionRows
+				});
 			});
 		} catch (error) {
-			await query("ROLLBACK");
 			console.error("Error seeding database:", error);
 			throw error;
 		}
