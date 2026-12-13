@@ -166,7 +166,9 @@ describe("PriceListModel", () => {
 				priceListModel.updatePriceList(seededList.pricelist_id, {
 					is_default: false
 				})
-			).toBeRejectedWithError("Cannot unset the default price list");
+			).toBeRejectedWithError(
+				"Cannot unset the default price list. Set another list as default first."
+			);
 
 			const unchanged = await priceListModel.getPriceListById(
 				seededList.pricelist_id
@@ -207,7 +209,7 @@ describe("PriceListModel", () => {
 			).toBeRejectedWithError("Price list not found");
 		});
 
-		it("should not delete a price list referenced by service prices", async () => {
+		it("should delete a price list referenced by service prices, cascading its ServicePrice rows", async () => {
 			const created = await priceListModel.createPriceList({
 				name: "Referenced List",
 				is_default: false
@@ -215,15 +217,24 @@ describe("PriceListModel", () => {
 			await priceListModel.setPricesForList(created.pricelist_id, {
 				services: [{ service_id: insertedData.services.roomService.service_id, price: 123 }]
 			});
+			const before = await query(
+				"SELECT COUNT(*)::int AS count FROM ServicePrice WHERE pricelist_id = $1",
+				[created.pricelist_id]
+			);
+			expect(before.rows[0].count).toBe(1);
+
+			// ServicePrice.pricelist_id is ON DELETE CASCADE (by design):
+			// deleting the list resolves and its price rows are gone.
+			await priceListModel.deletePriceList(created.pricelist_id);
 
 			await expectAsync(
-				priceListModel.deletePriceList(created.pricelist_id)
-			).toBeRejectedWithError(/Cannot delete this price list/);
-
-			const stillThere = await priceListModel.getPriceListById(
-				created.pricelist_id
+				priceListModel.getPriceListById(created.pricelist_id)
+			).toBeRejectedWithError("Price list not found");
+			const after = await query(
+				"SELECT COUNT(*)::int AS count FROM ServicePrice WHERE pricelist_id = $1",
+				[created.pricelist_id]
 			);
-			expect(stillThere.pricelist_id).toBe(created.pricelist_id);
+			expect(after.rows[0].count).toBe(0);
 			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
@@ -249,7 +260,8 @@ describe("PriceListModel", () => {
 				{ services: [{ service_id: serviceId, price: 555 }] }
 			);
 			expect(upserted.removed_prices).toBe(0);
-			expect(await servicePrice(created.pricelist_id, serviceId)).toBe(555);
+			// DECIMAL prices come back from pg as numeric strings.
+			expect(await servicePrice(created.pricelist_id, serviceId)).toBe("555.00");
 
 			const removed = await priceListModel.setPricesForList(
 				created.pricelist_id,
@@ -273,7 +285,9 @@ describe("PriceListModel", () => {
 						{ shipment_id: "bad" as unknown as number, price: 10 }
 					]
 				})
-			).toBeRejectedWithError(/invalid input syntax for type integer/);
+			).toBeRejectedWithError(
+				/Invalid price data: shipment_id is required for each ShipmentPrice entry/
+			);
 
 			expect(await servicePrice(created.pricelist_id, serviceId)).toBeNull();
 			expect(await idleInTransactionCount()).toBe(0);
