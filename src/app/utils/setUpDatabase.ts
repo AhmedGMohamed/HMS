@@ -812,27 +812,20 @@ export async function initDB() {
 			),
 			('view_reports', 'Can view facility reports'),
 			('view_only', 'Can only view records');
-		INSERT INTO Role (name, is_system)
-		VALUES ('Admin', FALSE),
-			('System', TRUE);
+		-- Seed guards mirror migrations/sqls/20261213170807-seed-baseline-data-up.sql: role-name lookups are
+		-- case-insensitive (LOWER) in the subqueries below; the PriceList guard checks is_default
+		-- (PriceList.name has no UNIQUE constraint) so a default always exists on a fresh DB.
+		INSERT INTO Role (name, is_system) SELECT 'Admin', FALSE WHERE NOT EXISTS (SELECT 1 FROM Role WHERE LOWER(name) = LOWER('Admin'));
+		INSERT INTO Role (name, is_system) SELECT 'System', TRUE WHERE NOT EXISTS (SELECT 1 FROM Role WHERE LOWER(name) = LOWER('System'));
 		INSERT INTO RolePermission (role_id, permission_id)
-		VALUES (1, 14),
-			(1, 15);
+		SELECT r.role_id, p.permission_id FROM Role r, Permission p
+		WHERE LOWER(r.name) = LOWER('Admin') AND p.feature_name IN ('manage_settings', 'manage_users')
+		ON CONFLICT DO NOTHING;
 		INSERT INTO "User" (username, password_hash, role_id, is_system)
-		VALUES (
-				'admin',
-				'$2a$10$5wtO8QuMZ3X62mmnwXzyXu3ZPKeSxJsafylPqLVLQG8dpTOxR0PdO',
-				1,
-				FALSE
-			),
-			(
-				'system',
-				'$2a$10$yYxnEDZ6MLLzxXHn/T.ba.mm/F.9drU/l0E6QbPi/l72KSp7dciuS',
-				2,
-				TRUE
-			);
-		INSERT INTO PriceList (name, is_default)
-		VALUES ('Default', TRUE);
+		SELECT 'admin', '$2a$10$5wtO8QuMZ3X62mmnwXzyXu3ZPKeSxJsafylPqLVLQG8dpTOxR0PdO', (SELECT role_id FROM Role WHERE LOWER(name) = LOWER('Admin')), FALSE WHERE NOT EXISTS (SELECT 1 FROM "User" u WHERE u.username = 'admin');
+		INSERT INTO "User" (username, password_hash, role_id, is_system)
+		SELECT 'system', '$2a$10$yYxnEDZ6MLLzxXHn/T.ba.mm/F.9drU/l0E6QbPi/l72KSp7dciuS', (SELECT role_id FROM Role WHERE LOWER(name) = LOWER('System')), TRUE WHERE NOT EXISTS (SELECT 1 FROM "User" u WHERE u.username = 'system');
+		INSERT INTO PriceList (name, is_default) SELECT 'Default', TRUE WHERE NOT EXISTS (SELECT 1 FROM PriceList WHERE is_default = TRUE);
 		INSERT INTO Warehouse (name, location)
 		VALUES ('Default', 'Default');
 		SET timezone TO 'Africa/Cairo';
