@@ -1,57 +1,102 @@
 import DoctorModel from "../../models/Doctor.model.js";
-import pool from "../../models/database/connection.js";
+import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 /**
- * Phase 6.7 — doctor service-price override storage.
+ * Phase 6.7 — doctor service-price overrides, DB-backed.
  *
- * Covers the upsert (`setDoctorServicePrice`) and the removal path
- * (`deleteDoctorServicePrice`) that backs the UI's `price: null`
- * entries in `servicePrices[]` (see `phase_6.7_backend_plan.md`).
- * The pool is mocked — no database required (same pattern as
- * `Employee.Model.spec.ts`).
+ * Covers the upsert (`setDoctorServicePrice`), the removal path
+ * (`deleteDoctorServicePrice`) and the read model
+ * (`getDoctorServicePrices`). Assertions are on real rows, not SQL
+ * text (this suite was a pool-spy mock before the Slice-3 rewrite).
+ * The xdescribe NODE_ENV guard from the mock era is retained.
  */
-// Mock-pool suite: no-op outside the test env (xdescribe = skipped).
-// A pending() call in beforeAll surfaces as a suite ERROR in Jasmine,
-// so the describe itself is disabled instead.
 (process.env.NODE_ENV === "test" ? describe : xdescribe)(
 	"DoctorModel — service price overrides",
 	() => {
-	let mockPoolQuery: jasmine.Spy;
+		let insertedData: TestData;
+		let doctorId: number;
+		let otherDoctorId: number;
+		let roomServiceId: number;
+		let medicalCheckServiceId: number;
 
-	beforeEach(() => {
-		const emptyResult = { rows: [] } as unknown as Awaited<
-			ReturnType<typeof pool.query>
-		>;
-		mockPoolQuery = spyOn(pool, "query") as jasmine.Spy<
-			(...args: unknown[]) => Promise<unknown>
-		>;
-		mockPoolQuery.and.returnValue(Promise.resolve(emptyResult));
-	});
+		beforeEach(async () => {
+			await dbHelper.clearDatabase();
+			insertedData = await dbHelper.seedDatabase();
+			doctorId = insertedData.doctors.johnSmith.doctor_id;
+			otherDoctorId = insertedData.doctors.sarahJohnson.doctor_id;
+			roomServiceId = insertedData.services.roomService.service_id;
+			medicalCheckServiceId =
+				insertedData.services.medicalCheck.service_id;
+		});
 
-	afterEach(() => {
-		mockPoolQuery.calls.reset();
-	});
+		it("should upsert a service price override and read it back", async () => {
+			await DoctorModel.setDoctorServicePrice(doctorId, roomServiceId, 250.5);
 
-	it("should upsert a service price override", async () => {
-		await DoctorModel.setDoctorServicePrice(7, 3, 250.5);
-		expect(mockPoolQuery).toHaveBeenCalledWith(
-			jasmine.stringContaining("INSERT INTO DoctorServicePrice"),
-			[7, 3, 250.5]
-		);
-	});
+			const rows = await DoctorModel.getDoctorServicePrices(doctorId);
+			expect(rows.length).toBe(1);
+			expect(rows[0].doctor_id).toBe(doctorId);
+			expect(rows[0].service_id).toBe(roomServiceId);
+			expect(rows[0].service_name).toBe("Room Service");
+			expect(Number(rows[0].price)).toBe(250.5);
+		});
 
-	it("should upsert with ON CONFLICT semantics (update existing override)", async () => {
-		await DoctorModel.setDoctorServicePrice(7, 3, 100);
-		const sql = mockPoolQuery.calls.mostRecent().args[0] as string;
-		expect(sql).toContain("ON CONFLICT (doctor_id, service_id)");
-		expect(sql).toContain("DO UPDATE SET");
-	});
+		it("should update-in-place on a second upsert for the same doctor+service", async () => {
+			await DoctorModel.setDoctorServicePrice(doctorId, roomServiceId, 100);
+			await DoctorModel.setDoctorServicePrice(doctorId, roomServiceId, 175.25);
 
-	it("should delete a service price override", async () => {
-		await DoctorModel.deleteDoctorServicePrice(7, 3);
-		expect(mockPoolQuery).toHaveBeenCalledWith(
-			jasmine.stringContaining("DELETE FROM DoctorServicePrice"),
-			[7, 3]
-		);
-	});
-});
+			const rows = await DoctorModel.getDoctorServicePrices(doctorId);
+			expect(rows.length).toBe(1);
+			expect(Number(rows[0].price)).toBe(175.25);
+		});
+
+		it("should scope overrides by doctor and by service", async () => {
+			await DoctorModel.setDoctorServicePrice(doctorId, roomServiceId, 250.5);
+			await DoctorModel.setDoctorServicePrice(
+				doctorId,
+				medicalCheckServiceId,
+				80
+			);
+			await DoctorModel.setDoctorServicePrice(
+				otherDoctorId,
+				roomServiceId,
+				300
+			);
+
+			const mine = await DoctorModel.getDoctorServicePrices(doctorId);
+			expect(mine.length).toBe(2);
+			const roomMine = mine.find((r) => r.service_id === roomServiceId);
+			expect(Number(roomMine!.price)).toBe(250.5);
+
+			const theirs = await DoctorModel.getDoctorServicePrices(otherDoctorId);
+			expect(theirs.length).toBe(1);
+			expect(Number(theirs[0].price)).toBe(300);
+
+			// The other doctor's upsert for the same service did not touch mine.
+			const mineAfter = await DoctorModel.getDoctorServicePrices(doctorId);
+			const roomMineAfter = mineAfter.find(
+				(r) => r.service_id === roomServiceId
+			);
+			expect(Number(roomMineAfter!.price)).toBe(250.5);
+		});
+
+		it("should delete only the targeted doctor+service override", async () => {
+			await DoctorModel.setDoctorServicePrice(doctorId, roomServiceId, 250.5);
+			await DoctorModel.setDoctorServicePrice(
+				doctorId,
+				medicalCheckServiceId,
+				80
+			);
+
+			await DoctorModel.deleteDoctorServicePrice(doctorId, roomServiceId);
+
+			const rows = await DoctorModel.getDoctorServicePrices(doctorId);
+			expect(rows.length).toBe(1);
+			expect(rows[0].service_id).toBe(medicalCheckServiceId);
+
+			// Deleting a pair that does not exist is a no-op, not an error.
+			await DoctorModel.deleteDoctorServicePrice(doctorId, roomServiceId);
+			const after = await DoctorModel.getDoctorServicePrices(doctorId);
+			expect(after.length).toBe(1);
+		});
+	}
+);
