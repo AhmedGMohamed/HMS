@@ -6,7 +6,8 @@
 	"main": "./dist-electron/electron/main.js",
 	"author": "Ahmed G. Mohamed",
 	"scripts": {
-		"test": "jasmine",
+		"test": "cross-env NODE_ENV=test node scripts/test-bootstrap.js && jasmine",
+		"test:bootstrap": "cross-env NODE_ENV=test node scripts/test-bootstrap.js",
 		"test:renderer": "vitest run --config src/renderer/vitest.config.ts",
 		"dev:e": "electron .",
 		"dev:te": "npm run build && electron .",
