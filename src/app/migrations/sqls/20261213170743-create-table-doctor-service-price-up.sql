@@ -1,0 +1,9 @@
+-- setUpDatabase.ts:472-479 verbatim (CREATE TABLE IF NOT EXISTS)
+CREATE TABLE IF NOT EXISTS DoctorServicePrice (
+		doctor_id INTEGER REFERENCES Doctor(doctor_id) ON DELETE CASCADE,
+		service_id INTEGER REFERENCES Service(service_id) ON DELETE CASCADE,
+		price DECIMAL(15, 2) NOT NULL DEFAULT 0,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (doctor_id, service_id)
+	);

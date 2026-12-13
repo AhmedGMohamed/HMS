@@ -1,0 +1,7 @@
+-- setUpDatabase.ts:51-55 verbatim (CREATE TABLE IF NOT EXISTS); owning-table extra: ensureAdminSchema ADD COLUMN is_system :862
+CREATE TABLE IF NOT EXISTS Role (
+		role_id SERIAL PRIMARY KEY,
+		name VARCHAR(255) NOT NULL,
+		is_system BOOLEAN NOT NULL DEFAULT FALSE
+	);
+	ALTER TABLE Role   ADD COLUMN IF NOT EXISTS is_system  BOOLEAN NOT NULL DEFAULT FALSE;
