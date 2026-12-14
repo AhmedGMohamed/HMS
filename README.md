@@ -51,7 +51,7 @@
 
 - **Desktop client** — an Electron 42 shell that renders a React 19 SPA and connects to a centrally hosted API server.
 - **API server** — an Express 5 / TypeScript backend that owns authentication, role-based authorization, business logic, scheduled jobs, and static hosting of the renderer build.
-- **Data layer** — PostgreSQL. Fresh databases are created and seeded by `initDB` in `src/app/utils/setUpDatabase.ts` on first boot; schema changes to **existing** databases are applied explicitly with db-migrate migrations (`npm run migrate` / `npm run migrate:prod`, see [Migrations](#migrations)). Migrations are never run automatically at server boot (the sole automatic migration path is the test bootstrap chained into `npm test`, up-only against the test database — see [Testing & Quality](#testing--quality)).
+- **Data layer** — PostgreSQL. At server boot the server creates the database if it is missing (empty), then applies all pending db-migrate migrations — fail-fast, before listening. The 50 migrations under `src/app/migrations/` are the **single source of truth** for schema and baseline seeds (see [Migrations](#migrations)); `npm run migrate` / `npm run migrate:prod` remain available as manual controls.
 
 The system covers the daily operating loop of a clinic or hospital: patient registration and admissions, service catalog and price lists, pharmacy and medical-supply inventory, insurance billing and ledgers, cash-vault reconciliation, employee and doctor management, shift clocking, automated payroll, financial reporting, and full audit logging — all available in **English and Arabic with first-class RTL support**.
 
@@ -102,7 +102,7 @@ The system covers the daily operating loop of a clinic or hospital: patient regi
 
 1. **Client tier** — the Electron main process shows a configuration window on first launch, validates the server URL with a `/api/health` probe, and then loads the configured remote `serverUrl`. The renderer is the built React SPA (`dist-electron/app/renderer`).
 2. **Application tier** — Express 5 exposes 26 `/api/*` route groups (auth, patients, bills, pharmacy, supplies, services, price lists, insurance, vault, employees, doctors, clocking, reports, users, roles, permissions, audit logs, warehouses, dashboard). Cookie parsing and JWT verification run per-router; every mutating endpoint is wrapped by the audit middleware. The same server hosts the compiled SPA, returns JSON 404s for unknown `/api/*` paths, and exposes `GET /health` / `GET /api/health`.
-3. **Data tier** — PostgreSQL accessed through a `pg` pool. On first boot the server creates the database if missing and initializes a **fresh** database via `initDB` in `src/app/utils/setUpDatabase.ts`: the full schema (14 enum types, ~30 tables, 50+ indexes, 7 operational SQL views and helper functions), then seeds permissions, roles, accounts, a default price list, and a default warehouse. Migrations under `src/app/migrations` are **never run automatically at server boot** — for an **existing** database, schema changes are applied explicitly with `npm run migrate` (`NODE_ENV=development` → `*_TEST`) or `npm run migrate:prod` (`production` → `DB_*`), which must be run after pulling new code and before starting/deploying the server (see [Migrations](#migrations)). The sole automatic migration path is the test bootstrap chained into `npm test` (up-only, test database only).
+3. **Data tier** — PostgreSQL accessed through a `pg` pool. At boot the server creates the database if missing (empty; `setUpDatabase.ts` applies no DDL), then applies **all pending migrations** under `src/app/migrations/` via the `scripts/db-migrate.js` wrapper — fail-fast before listen. The migrations are the single source of truth: they create the full schema (15 enum types, 39 tables, 51 indexes, 6 operational SQL views and helper functions) and seed permissions, roles, accounts, a default price list, and a default warehouse — identically for fresh and existing databases. `npm run migrate` (`NODE_ENV=development` → `*_TEST`) and `npm run migrate:prod` (`production` → `DB_*`) remain as manual controls/preflight (see [Migrations](#migrations)).
 
 > The MSI installer ships **only the client**. The API server and database run on the configured host, which is also what enables centralized multi-workstation deployments.
 
@@ -296,15 +296,15 @@ Captures from the running application — shown in the Arabic RTL interface unle
    | `DB_NAME` | Application database name (auto-created if missing) |
    | `DB_USER_TEST` / `DB_PASSWORD_TEST` | Test-database credentials (used by Jasmine) |
    | `DB_HOST_TEST` / `DB_PORT_TEST` | Test-database host and port |
-   | `DB_NAME_TEST` | Test database name (must already exist — **not auto-created**; schema applied by the test bootstrap migrations, see [Testing & Quality](#testing--quality)) |
+   | `DB_NAME_TEST` | Test database name (auto-created from `template0` by the test bootstrap when missing, under the naming guard; then migrated — see [Testing & Quality](#testing--quality)) |
 
-   The test scripts (`scripts/test-bootstrap.js`, `scripts/db-migrate.js`) load `src/app/.env`, falling back to the repo-root `.env`; shell variables win over file values. The test bootstrap **hard-refuses** to run unless `DB_NAME_TEST` matches `hms_test` / `*_test` / `*_scratch` or contains `scratch` — a production-named database can never be targeted by the test workflow.
+   The test scripts (`scripts/test-bootstrap.js`, `scripts/db-migrate.js`) load `src/app/.env`, falling back to the repo-root `.env`; shell variables win over file values. The test bootstrap **hard-refuses** to run unless `DB_NAME_TEST` matches `hms_test` / `*_test` / `*_scratch` or contains `scratch` — a production-named database can never be targeted by the test workflow. When the named database does not exist yet, the bootstrap creates it (`TEMPLATE template0`) before migrating — no manual `CREATE DATABASE` step.
 
    > ⚠️ **The dev migration scripts target the TEST database.** Because `test` / `dev` / `development` select the `*_TEST` block, the pinned dev scripts (`npm run migrate`, `migrate:down`, `migrate:reset`, `migrate:status`) run against `DB_NAME_TEST`, while the `migrate:prod*` scripts run against the production database (`DB_*`). See [Migrations](#migrations).
 
 ### First Run & Database Bootstrap
 
-**Migrations are explicit and never run at server boot.** (The sole automatic migration path is the test bootstrap chained into `npm test`, up-only against the test database.) Schema changes to an existing database are applied with db-migrate — `npm run migrate` for the test database (`DB_NAME_TEST`, the database used under `NODE_ENV=development`) or `npm run migrate:prod` for production — which must be run after pulling new code and before starting/deploying the server (see [Migrations](#migrations)). Only a **fresh** database is initialized automatically, by `initDB` in `src/app/utils/setUpDatabase.ts`, on first boot.
+**Server boot applies migrations.** On startup the server creates the database if it is missing (empty — `setUpDatabase.ts` contains no DDL), then applies **all pending migrations** via `scripts/db-migrate.js up` — fail-fast: a non-zero migration exit aborts boot before the server listens. The 50 migrations are the single source of truth for schema and baseline seeds, for fresh and existing databases alike. The explicit commands remain available as manual controls/preflight: `npm run migrate` for the test database (`DB_NAME_TEST`, the database used under `NODE_ENV=development`) or `npm run migrate:prod` for production (see [Migrations](#migrations)).
 
 For a fresh database, start the API server:
 
@@ -314,17 +314,16 @@ npm run dev:server
 
 On startup the server will:
 
-1. **Create the database** if it does not exist.
-2. **Apply the schema to the fresh database**: 14 enum types, ~30 tables, 50+ indexes, 7 operational SQL views (`CurrentAdmissions`, `ServiceRenewalsDue`, `DrugAdministrationsDue`, `DrugReplenishmentNeeded`, `MedicalSupplyAdministrationsDue`, `MedicalSupplyReplenishmentNeeded`), and helper functions. The database timezone is set to `Africa/Cairo`.
-3. **Seed baseline data**:
+1. **Create the database** if it does not exist (empty).
+2. **Apply all pending migrations** (fail-fast): 15 enum types, 39 tables, 51 indexes, 6 operational SQL views (`CurrentAdmissions`, `ServiceRenewalsDue`, `DrugAdministrationsDue`, `DrugReplenishmentNeeded`, `MedicalSupplyAdministrationsDue`, `MedicalSupplyReplenishmentNeeded`), and helper functions. The database timezone is set to `Africa/Cairo`.
+3. **Seed baseline data** (via the seed migration):
    - 20 permissions (listed in [Security Model](#security-model))
    - `Admin` and `System` role definitions
-   - `admin` and `system` user accounts (bcrypt-hashed — the initial credentials are defined in the seed logic in `src/app/utils/setUpDatabase.ts`)
+   - `admin` and `system` user accounts (bcrypt-hashed — the initial credentials are defined in the seed migration SQL)
    - The `Default` price list and `Default` warehouse
-4. Run the idempotent admin-schema upgrade (account status columns, `System` role bootstrap, `last_login` tracking).
-5. Start the scheduled cron jobs and begin listening on `PORT`.
+4. Start the scheduled cron jobs and begin listening on `PORT`.
 
-> **Existing database?** Steps 2–3 above describe first-boot initialization of a fresh database only. If the database already exists, startup does not apply new migrations — pull the new code, run `npm run migrate` (or `npm run migrate:prod` in production) first, then start the server.
+> **Existing database?** Boot applies any pending migrations automatically (idempotent) before listening — a fresh and an existing database converge to the same schema. Recommended preflight before the first production boot of a new build: take a DB snapshot and run the read-only `npm run migrate:prod:status`.
 
 Verify the server is healthy:
 
@@ -365,7 +364,7 @@ The project uses three cooperating processes. Run them in separate terminals:
 
 ### Migrations
 
-Schema changes to existing databases are applied explicitly with **db-migrate** — migrations **never run automatically at server boot** (the sole automatic migration path is the test bootstrap chained into `npm test`, up-only). `NODE_ENV` is pinned per script in `package.json` via `cross-env`, and `scripts/db-migrate.js` maps `NODE_ENV` to a `database.json` env block (mirroring `connection.ts`): `test` / `dev` / `development` → the `test` block (`DB_*_TEST`), anything else (e.g. `production`) → the `dev` block (`DB_*`). The wrapper loads `src/app/.env` (repo-root `.env` fallback), validates the required variables for the selected block, and fails fast without spawning db-migrate if any are missing — shell variables take precedence over the env file.
+The schema is owned by **db-migrate** — the 50 migrations are the **single source of truth** for schema and baseline seeds. **Server boot applies all pending migrations automatically and fail-fast** (via `scripts/db-migrate.js up`, before listen); the commands below remain available as manual controls and preflight (`migrate:status` is read-only). `NODE_ENV` is pinned per script in `package.json` via `cross-env`, and `scripts/db-migrate.js` maps `NODE_ENV` to a `database.json` env block (mirroring `connection.ts`): `test` / `dev` / `development` → the `test` block (`DB_*_TEST`), anything else (e.g. `production`) → the `dev` block (`DB_*`). The wrapper loads `src/app/.env` (repo-root `.env` fallback), validates the required variables for the selected block, and fails fast without spawning db-migrate if any are missing — shell variables take precedence over the env file.
 
 | Command | db-migrate | `NODE_ENV` pin / target database |
 |---|---|---|
@@ -389,7 +388,7 @@ npm run migrate:create -- <name> --sql-file
 
 Migrations live in `src/app/migrations/`, one generated `<ts>-<name>.js` CJS loader plus an editable `sqls/<ts>-<name>-up.sql` / `sqls/<ts>-<name>-down.sql` pair per migration. Edit **only** the `.sql` pair. Never hand-edit or rename the generated CJS loader `<ts>-<name>.js`, and never modify the `{"type":"commonjs"}` `package.json` markers in `migrations/` and `sqls/`.
 
-**Fresh installs vs existing databases (dual source of truth):** `src/app/utils/setUpDatabase.ts` (`initDB`) initializes fresh databases on first boot, while `src/app/migrations/` upgrades existing databases. Server boot runs no migrations (automatic migration happens only in the test bootstrap, up-only) — every schema change must be reflected in **both** places so a freshly provisioned database matches a migrated one.
+**Single source of truth:** `src/app/migrations/` owns schema and seeds for fresh and existing databases alike — a fresh database is created empty, then fully migrated and seeded at boot; an existing database simply applies whatever is pending. `src/app/utils/setUpDatabase.ts` only creates the empty database when missing (it applies no DDL); the former `initDB`/`ensureAdminSchema` code was deleted. Every schema change is exactly one migration pair.
 
 > ⚠️ **Warning — destructive operations:** `migrate:down` and `migrate:reset` (and their `migrate:prod:*` equivalents) run down migrations that **DROP objects without CASCADE** and **DELETE baseline seed rows**. Back up the database first, confirm with `migrate:status` / `migrate:prod:status`, and never run them casually against production.
 
@@ -419,7 +418,7 @@ Runs the build, then `electron-builder --win --x64`, producing a **per-machine M
 
 ### Deploying the server
 
-**Migrate before you start the new server code:** after pulling/building the new code, run `npm run migrate:prod:status` to review pending migrations, then `npm run migrate:prod` to apply them — only then start or restart the server. Server boot runs no migrations — they are never applied automatically at boot (see [Migrations](#migrations); the sole automatic path is the test bootstrap via `npm test`).
+**First boot of a new server build auto-applies pending migrations** to the production database before listening (idempotent, fail-fast — a failed migration aborts boot). Recommended preflight before that first production boot: snapshot the database, then run the read-only `npm run migrate:prod:status` to review what will be applied. `npm run migrate:prod` remains available to apply pending migrations manually, ahead of a restart (see [Migrations](#migrations)).
 
 The API server is the single deployment unit for the web surface:
 
@@ -451,10 +450,9 @@ The packaged client is a thin shell around the remote web app:
 
 **Test-suite quick start:**
 
-1. **Create the test database** — it must already exist and is never auto-created: `CREATE DATABASE "HMS_test";`
-2. **Set the test environment** in `src/app/.env`: `DB_USER_TEST` / `DB_HOST_TEST` / `DB_NAME_TEST` / `DB_PASSWORD_TEST` (plus `JWT_SECRET` and `NODE_ENV`).
-3. **Build** — `npm run build` (Jasmine reads the compiled specs from `dist-electron/app/tests`).
-4. **Test** — `npm test` (auto-runs `test:bootstrap` → migrations up-only behind the refuse-guarded naming check, then the suite with `NODE_ENV=test` pinned for both processes).
+1. **Set the test environment** in `src/app/.env`: `DB_USER_TEST` / `DB_HOST_TEST` / `DB_NAME_TEST` / `DB_PASSWORD_TEST` (plus `JWT_SECRET` and `NODE_ENV`). No pre-created database needed — step 3 creates it when missing.
+2. **Build** — `npm run build` (Jasmine reads the compiled specs from `dist-electron/app/tests`).
+3. **Test** — `npm test` (auto-runs `test:bootstrap` → creates the test DB from `template0` when missing under the refuse-guarded naming check, applies migrations up-only, then runs the suite with `NODE_ENV=test` pinned for both processes).
 
 ```bash
 npm run build   # compile specs into dist-electron/app/tests
@@ -463,13 +461,13 @@ npm test        # test bootstrap (migrations) + jasmine
 npm run build:t # build + test in one step
 ```
 
-`npm test` is bootstrap-first: it first runs `test:bootstrap` (`cross-env NODE_ENV=test node scripts/test-bootstrap.js`), then Jasmine — with `NODE_ENV=test` pinned for **both** processes, so the suite always binds the `*_TEST` database pool and the `NODE_ENV`-guarded suites always run. The bootstrap loads `src/app/.env` (repo-root `.env` fallback; shell variables win), **hard-refuses** unless `DB_NAME_TEST` matches `hms_test` / `*_test` / `*_scratch` or contains `scratch`, then applies all pending migrations (`db-migrate up --env test` — up-only, never down/reset) before Jasmine runs. This is the sole automatic migration path in the project; server boot runs no migrations.
+`npm test` is bootstrap-first: it first runs `test:bootstrap` (`cross-env NODE_ENV=test node scripts/test-bootstrap.js`), then Jasmine — with `NODE_ENV=test` pinned for **both** processes, so the suite always binds the `*_TEST` database pool and the `NODE_ENV`-guarded suites always run. The bootstrap loads `src/app/.env` (repo-root `.env` fallback; shell variables win), **hard-refuses** unless `DB_NAME_TEST` matches `hms_test` / `*_test` / `*_scratch` or contains `scratch`, then creates the database from `template0` when it does not exist yet, and applies all pending migrations (`db-migrate up --env test` — up-only, never down/reset) before Jasmine runs. Server boot applies migrations the same way (see [Migrations](#migrations)).
 
 **Prerequisites:**
 
 - PostgreSQL running and reachable.
 - `DB_USER_TEST` / `DB_HOST_TEST` / `DB_NAME_TEST` / `DB_PASSWORD_TEST` set (in `src/app/.env`, the root `.env`, or the shell).
-- **The named test database must already exist** — e.g. `CREATE DATABASE "HMS_test";` — unlike production it is **not auto-created**.
+- No pre-created database needed: `test:bootstrap` creates `DB_NAME_TEST` from `template0` when it is missing (the naming guard above still runs first), then applies pending migrations.
 - Run `npm run build` (or `build:t`) first: Jasmine reads the compiled specs from `dist-electron/app/tests`.
 
 After bootstrap, fixtures are seeded by `db.helper.ts` with prod-parity data — including exactly the 20 production permissions. Coverage includes model and controller suites for users, roles, permissions, price lists, services, patients, doctors, employees, employee payments, clock-ins, vault, drug cards/shipments/transactions/usages, bills, and all eight report domains, plus the auth middleware and dashboard service, cron jobs, and route-level e2e specs.
@@ -527,7 +525,7 @@ npm run check-i18n
 HMS/
 ├── src/
 │   ├── app/                        # Express 5 API server
-│   │   ├── index.ts                # Process bootstrap: env load, prod DB creation if missing, ensureAdminSchema(), createApp(), explicit cron .start(), listen
+│   │   ├── index.ts                # Process bootstrap: env load, prod DB creation if missing, boot migrations (db-migrate up, fail-fast), createApp(), explicit cron .start(), listen
 │   │   ├── app.ts                  # createApp(): middleware, /health + /api/health, API mounting, JSON 404, SPA fallback
 │   │   ├── routes/                 # 26 mounted /api sub-routers
 │   │   ├── controllers/            # Request handlers and business logic
@@ -572,7 +570,7 @@ HMS/
 └── package.json                    # HealthCore-HMS v0.5.2, scripts, dependencies
 ```
 
-**Server boot split (index vs app):** `src/app/index.ts` is process bootstrap only — env loading, production database creation if missing, `ensureAdminSchema()`, `createApp()`, explicit cron `.start()`, and listen. `src/app/app.ts` (`createApp()`) is the pure app assembly — middleware, `/health` + `/api/health`, API mounting, JSON 404 for unknown `/api/*` paths, and the SPA fallback. Importing `EmployeePaymentCron` or calling `createApp()` starts **no** cron timers: timers begin only at the explicit `.start()` calls in `index.ts` (server-only behaviour, safe under supertest).
+**Server boot split (index vs app):** `src/app/index.ts` is process bootstrap only — env loading, production database creation if missing, boot migrations (`db-migrate up`, fail-fast), `createApp()`, explicit cron `.start()`, and listen. `src/app/app.ts` (`createApp()`) is the pure app assembly — middleware, `/health` + `/api/health`, API mounting, JSON 404 for unknown `/api/*` paths, and the SPA fallback. Importing `EmployeePaymentCron` or calling `createApp()` starts **no** cron timers: timers begin only at the explicit `.start()` calls in `index.ts` (server-only behaviour, safe under supertest).
 
 ---
 
