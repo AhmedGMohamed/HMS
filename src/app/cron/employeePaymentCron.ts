@@ -838,8 +838,18 @@ class EmployeePaymentCron {
 				}
 			}
 
+			// extra_amount arrives from PG DECIMAL as a string ("0.00" is
+			// truthy), so coerce first: use extra_amount only when it is
+			// finite and > 0, otherwise fall back to per_patient_pay
+			// (also coerced; non-finite becomes 0).
+			const coercedExtraAmount = Number(staff.extra_amount);
+			const coercedPerPatientPay = Number(staff.per_patient_pay);
 			const percentageRate =
-				staff.extra_amount || staff.per_patient_pay || 0;
+				Number.isFinite(coercedExtraAmount) && coercedExtraAmount > 0
+					? coercedExtraAmount
+					: Number.isFinite(coercedPerPatientPay)
+						? coercedPerPatientPay
+						: 0;
 
 			let baseAmount = parseFloat(paid_amount);
 
@@ -901,7 +911,7 @@ class EmployeePaymentCron {
 					`UPDATE DailyStaffAssignment 
                 	 SET payment_processed = TRUE 
                 	 WHERE employee_id = $1
-					 AND patient_id = $2,
+					 AND patient_id = $2
 					 AND work_date >= $3::date
 					 AND work_date <= $4::date`,
 					[

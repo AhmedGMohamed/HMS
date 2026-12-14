@@ -82,15 +82,9 @@ function jobs(): CronJob[] {
 			expect(rows[0].count).toBe(0);
 		});
 
-		it("currently fails marking assignments processed after a just-discharged payment (adjudication: stray comma in UPDATE)", async () => {
-			// Two prod bugs in processPerPatientDismissalPayment (see
-			// counts-ledger.md adjudication): (1) seeded extra_amount
-			// '0.00' (string) defeats the per_patient_pay fallback;
-			// (2) the mark-processed UPDATE has a stray comma after
-			// `patient_id = $2`, so PG syntax-errors after the payment
-			// insert — under the prod withTransaction wrapper the whole
-			// dismissal payment rolls back. Asserted here as current
-			// behaviour so a fix flips this spec.
+		it("creates a commission payment for a just-discharged patient, marks assignments processed, and is idempotent", async () => {
+			// Seeded doctor extra_amount is DECIMAL 0.00: the fixed
+			// coercion falls back to per_patient_pay (100) for the rate.
 			const john = insertedData.patients.johnPatient;
 			const historyId =
 				insertedData.patientHistories.johnPatient.patient_history_id;
@@ -118,19 +112,73 @@ function jobs(): CronJob[] {
 					admissionDate
 				]
 			);
-			// NOTE: seeded extra_amount is DECIMAL 0.00, which pg returns
-			// as the truthy string "0.00" and defeats the prod fallback
-			// `staff.extra_amount || staff.per_patient_pay` — recorded as
-			// an adjudication candidate in counts-ledger.md. Arrange a
-			// positive rate here so the window logic itself is covered.
+			await dismissalTx()(query);
+
+			// paid_amount 1000 * fallback rate (per_patient_pay 100) / 100.
+			const { rows } = await query(
+				"SELECT extra_amount FROM EmployeePayment WHERE employee_id = $1 AND payment_type = 'commission'",
+				[insertedData.doctors.johnSmith.doctor_id]
+			);
+			expect(rows.length).toBe(1);
+			expect(Number(rows[0].extra_amount)).toBe(1000);
+
+			const { rows: assignmentRows } = await query(
+				"SELECT payment_processed FROM DailyStaffAssignment WHERE employee_id = $1 AND patient_id = $2",
+				[insertedData.doctors.johnSmith.doctor_id, john.patient_id]
+			);
+			expect(assignmentRows[0].payment_processed).toBeTrue();
+
+			// Idempotent re-run: NOT EXISTS + processed flag prevent a
+			// second commission for the same admission.
+			await dismissalTx()(query);
+			const { rows: afterRerun } = await query(
+				"SELECT COUNT(*)::int AS count FROM EmployeePayment WHERE employee_id = $1 AND payment_type = 'commission'",
+				[insertedData.doctors.johnSmith.doctor_id]
+			);
+			expect(afterRerun[0].count).toBe(1);
+		});
+
+		it("uses a positive extra_amount over per_patient_pay when present", async () => {
+			const john = insertedData.patients.johnPatient;
+			const historyId =
+				insertedData.patientHistories.johnPatient.patient_history_id;
 			await query(
-				"UPDATE Employee SET extra_amount = 100 WHERE employee_id = $1",
+				"UPDATE PatientHistory SET bill_id = $1, discharge_time = CURRENT_TIMESTAMP WHERE patient_history_id = $2",
+				[insertedData.bills.johnsBill.bill_id, historyId]
+			);
+			const { rows: admissionRows } = await query(
+				"SELECT admission_time FROM PatientHistory WHERE patient_history_id = $1",
+				[historyId]
+			);
+			const admissionDate = new Date(
+				admissionRows[0].admission_time as string
+			)
+				.toISOString()
+				.split("T")[0];
+			await query(
+				`INSERT INTO DailyStaffAssignment
+					(employee_id, patient_id, work_date, hours_worked)
+				 VALUES ($1, $2, $3, 8)`,
+				[
+					insertedData.doctors.johnSmith.doctor_id,
+					john.patient_id,
+					admissionDate
+				]
+			);
+			await query(
+				"UPDATE Employee SET extra_amount = 50 WHERE employee_id = $1",
 				[insertedData.doctors.johnSmith.doctor_id]
 			);
 
-			await expectAsync(dismissalTx()(query)).toBeRejectedWithError(
-				/syntax error/
+			await dismissalTx()(query);
+
+			const { rows } = await query(
+				"SELECT extra_amount FROM EmployeePayment WHERE employee_id = $1 AND payment_type = 'commission'",
+				[insertedData.doctors.johnSmith.doctor_id]
 			);
+			expect(rows.length).toBe(1);
+			// paid 1000 * positive extra_amount 50 / 100 (not per_patient_pay 100).
+			expect(Number(rows[0].extra_amount)).toBe(500);
 		});
 	}
 );
