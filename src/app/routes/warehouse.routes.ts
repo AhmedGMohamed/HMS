@@ -47,4 +47,26 @@ router.delete(
 	warehouseController.deleteWarehouse.bind(warehouseController)
 );
 
+// Separated inventory/shipments by stock type (drug vs medical supply
+// are never mixed in one result set).
+router.get(
+	"/:id/inventory/drugs",
+	warehouseController.getWarehouseInventory.bind(warehouseController)
+);
+
+router.get(
+	"/:id/inventory/medical-supplies",
+	warehouseController.getWarehouseMedicalSupplyInventory.bind(warehouseController)
+);
+
+router.get(
+	"/:id/shipments/drugs",
+	warehouseController.getWarehouseShipments.bind(warehouseController)
+);
+
+router.get(
+	"/:id/shipments/medical-supplies",
+	warehouseController.getWarehouseMedicalSupplyShipments.bind(warehouseController)
+);
+
 export default router;

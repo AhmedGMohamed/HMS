@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { createApp } from "../../app.js";
+import { query } from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 (process.env.NODE_ENV === "test" ? describe : xdescribe)(
@@ -98,9 +99,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 		});
 
 		it("returns a warehouse by id and 404s unknown ids", async () => {
-			// NOTE: WarehouseController.getWarehouseInventory /
-			// getWarehouseShipments exist but have no routes in
-			// warehouse.routes.ts — covered at controller level only.
 			const found = await pharmacy(
 				request(app).get(
 					`/api/warehouse/${data.warehouses.mainWarehouse.warehouse_id}`
@@ -114,6 +112,114 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 				request(app).get("/api/warehouse/999999")
 			);
 			expect(unknown.status).toBe(404);
+		});
+
+		it("separates drug inventory from medical-supply inventory (no cross-contamination)", async () => {
+			const warehouseId = data.warehouses.mainWarehouse.warehouse_id;
+
+			const drugs = await pharmacy(
+				request(app).get(`/api/warehouse/${warehouseId}/inventory/drugs`)
+			);
+			expect(drugs.status).toBe(200);
+			expect(drugs.body.length).toBe(1);
+			expect(drugs.body[0].drug_name).toBe("Paracetamol");
+			expect(drugs.body[0].supply_id).toBeUndefined();
+			expect(drugs.body[0].expiry_status).toBe("ok");
+
+			const supplies = await pharmacy(
+				request(app).get(
+					`/api/warehouse/${warehouseId}/inventory/medical-supplies`
+				)
+			);
+			expect(supplies.status).toBe(200);
+			expect(supplies.body.length).toBe(1);
+			expect(supplies.body[0].supply_name).toBe(
+				"Disposable Syringe 5ml"
+			);
+			expect(supplies.body[0].drug_id).toBeUndefined();
+			expect(supplies.body[0].expiry_status).toBe("ok");
+		});
+
+		it("separates drug shipments from medical-supply shipments", async () => {
+			const warehouseId = data.warehouses.mainWarehouse.warehouse_id;
+
+			const drugShipments = await pharmacy(
+				request(app).get(`/api/warehouse/${warehouseId}/shipments/drugs`)
+			);
+			expect(drugShipments.status).toBe(200);
+			expect(drugShipments.body.length).toBe(1);
+			expect(drugShipments.body[0].drug_name).toBe("Paracetamol");
+			expect(drugShipments.body[0].supply_name).toBeUndefined();
+			expect(drugShipments.body[0].created_by_username).toBe("admin");
+
+			const supplyShipments = await pharmacy(
+				request(app).get(
+					`/api/warehouse/${warehouseId}/shipments/medical-supplies`
+				)
+			);
+			expect(supplyShipments.status).toBe(200);
+			expect(supplyShipments.body.length).toBe(1);
+			expect(supplyShipments.body[0].supply_name).toBe(
+				"Disposable Syringe 5ml"
+			);
+			expect(supplyShipments.body[0].drug_name).toBeUndefined();
+			expect(supplyShipments.body[0].created_by_username).toBe("admin");
+		});
+
+		it("classifies medical-supply expiry as expired/warning/ok", async () => {
+			const insertSupplyShipment = async (offsetDays: number) => {
+				const { rows } = await query(
+					`INSERT INTO MedicalSupplyShipment (
+						supply_id, warehouse_id, buy_quantity, quantity, buy_price, expiry_date, created_by_user_id
+					) VALUES ($1, $2, 3, 3, 1.00, CURRENT_DATE + $3::int, $4)
+					RETURNING shipment_id`,
+					[
+						data.medicalSupplies.disposableSyringe.supply_id,
+						data.warehouses.mainWarehouse.warehouse_id,
+						offsetDays,
+						data.users.admin.user_id
+					]
+				);
+				return rows[0].shipment_id as number;
+			};
+			const warningId = await insertSupplyShipment(10);
+			const expiredId = await insertSupplyShipment(-1);
+
+			const res = await pharmacy(
+				request(app).get(
+					`/api/warehouse/${data.warehouses.mainWarehouse.warehouse_id}/inventory/medical-supplies`
+				)
+			);
+			expect(res.status).toBe(200);
+			const byId = new Map<number, { expiry_status: string }>(
+				res.body.map(
+					(r: { shipment_id: number; expiry_status: string }) => [
+						r.shipment_id,
+						r
+					]
+				)
+			);
+			expect(
+				byId.get(
+					data.medicalSupplyShipments.syringeMainWarehouse.shipment_id
+				).expiry_status
+			).toBe("ok");
+			expect(byId.get(warningId).expiry_status).toBe("warning");
+			expect(byId.get(expiredId).expiry_status).toBe("expired");
+		});
+
+		it("returns 401 unauthenticated and 403 without manage_pharmacy on the new routes", async () => {
+			const anonymous = await request(app).get(
+				`/api/warehouse/${data.warehouses.mainWarehouse.warehouse_id}/inventory/drugs`
+			);
+			expect(anonymous.status).toBe(401);
+
+			const denied = await limited(
+				request(app).get(
+					`/api/warehouse/${data.warehouses.mainWarehouse.warehouse_id}/inventory/medical-supplies`
+				)
+			);
+			expect(denied.status).toBe(403);
 		});
 	}
 );

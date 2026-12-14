@@ -184,6 +184,55 @@ export class WarehouseModel {
 			throw error;
 		}
 	}
+
+	// Medical-supply counterparts of the drug inventory/shipments reads
+	// above: deliberately separate result sets (no mixed rows), with the
+	// same expired-before-warning expiry classification.
+	async getWarehouseMedicalSupplyInventory(
+		warehouseId: number
+	): Promise<Record<string, unknown>[]> {
+		const sql = `
+                SELECT 
+                    mss.shipment_id,
+                    ms.supply_id,
+                    ms.name as supply_name,
+                    ms.manufacturer,
+                    mss.quantity,
+                    mss.buy_price,
+                    mss.expiry_date,
+                    mss.received_date,
+                    CASE 
+                        WHEN mss.expiry_date <= CURRENT_DATE THEN 'expired'
+                        WHEN mss.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
+                        ELSE 'ok'
+                    END as expiry_status
+                FROM MedicalSupplyShipment mss
+                JOIN MedicalSupply ms ON mss.supply_id = ms.supply_id
+                WHERE mss.warehouse_id = $1 AND mss.quantity > 0
+                ORDER BY mss.expiry_date ASC, ms.name;
+            `;
+		const result = await query(sql, [warehouseId]);
+		return result.rows;
+	}
+
+	async getWarehouseMedicalSupplyShipments(
+		warehouseId: number
+	): Promise<Record<string, unknown>[]> {
+		const sql = `
+                SELECT 
+                    mss.*,
+                    ms.name as supply_name,
+                    ms.manufacturer,
+                    u.username as created_by_username
+                FROM MedicalSupplyShipment mss
+                JOIN MedicalSupply ms ON mss.supply_id = ms.supply_id
+                LEFT JOIN "User" u ON mss.created_by_user_id = u.user_id
+                WHERE mss.warehouse_id = $1
+                ORDER BY mss.received_date DESC;
+            `;
+		const result = await query(sql, [warehouseId]);
+		return result.rows;
+	}
 }
 
 export default new WarehouseModel();

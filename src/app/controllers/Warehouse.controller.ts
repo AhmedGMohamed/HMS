@@ -234,6 +234,54 @@ export class WarehouseController {
 			});
 		}
 	}
+
+	async getWarehouseMedicalSupplyInventory(req: Request, res: Response) {
+		try {
+			const { id } = req.params;
+			const warehouseId = parseInt(id);
+
+			if (isNaN(warehouseId)) {
+				res.status(400).json({ error: "Invalid warehouse ID" });
+				return;
+			}
+
+			const inventory =
+				await WarehouseModel.getWarehouseMedicalSupplyInventory(warehouseId);
+			res.status(200).json(inventory);
+		} catch (error) {
+			console.error(
+				"Error fetching warehouse medical supply inventory:",
+				error
+			);
+			res.status(500).json({
+				error: "Failed to fetch warehouse inventory"
+			});
+		}
+	}
+
+	async getWarehouseMedicalSupplyShipments(req: Request, res: Response) {
+		try {
+			const { id } = req.params;
+			const warehouseId = parseInt(id);
+
+			if (isNaN(warehouseId)) {
+				res.status(400).json({ error: "Invalid warehouse ID" });
+				return;
+			}
+
+			const shipments =
+				await WarehouseModel.getWarehouseMedicalSupplyShipments(warehouseId);
+			res.status(200).json(shipments);
+		} catch (error) {
+			console.error(
+				"Error fetching warehouse medical supply shipments:",
+				error
+			);
+			res.status(500).json({
+				error: "Failed to fetch warehouse shipments"
+			});
+		}
+	}
 }
 
 export default new WarehouseController();
