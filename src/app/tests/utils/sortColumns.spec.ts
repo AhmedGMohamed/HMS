@@ -32,6 +32,13 @@ describe("resolveSortColumn", () => {
 		}
 	});
 
+	it("treats keys case-sensitively", () => {
+		expect(resolveSortColumn(MAP, "Created", "name")).toEqual({
+			key: "name",
+			column: "p.name"
+		});
+	});
+
 	it("falls back for prototype-chain keys instead of resolving inherited members", () => {
 		for (const key of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
 			const resolved = resolveSortColumn(MAP, key, "name");
