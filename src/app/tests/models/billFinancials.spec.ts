@@ -71,6 +71,16 @@ describe("billFinancials (pure)", () => {
 			expect(normalizeScope(["Services"])).toEqual([...BILL_CATEGORIES]);
 			expect(normalizeScope(["drugs", "Drugs"])).toEqual(["drugs"]);
 		});
+
+		it("dedupes duplicate categories preserving first-seen order", () => {
+			expect(normalizeScope(["drugs", "services", "drugs"])).toEqual([
+				"drugs",
+				"services"
+			]);
+			expect(normalizeScope(["services", "services"])).toEqual([
+				"services"
+			]);
+		});
 	});
 
 	describe("roundMoney", () => {
@@ -268,6 +278,29 @@ describe("billFinancials (pure)", () => {
 				administrativeExpenses: "50.00",
 			} as unknown as Parameters<typeof calculateBillFinancials>[0]);
 			expect(result.finalTotal).toBeCloseTo(1620 + 233.8 + 50, 6);
+		});
+
+		it("is idempotent for duplicate scope entries (no double-counting)", () => {
+			const single = calculateBillFinancials(
+				baseInput({
+					discount: 10,
+					discountType: "percentage",
+					discountScope: ["services"],
+					vatPercentage: 5,
+					vatScope: ["services", "drugs"]
+				})
+			);
+			const duplicated = calculateBillFinancials(
+				baseInput({
+					discount: 10,
+					discountType: "percentage",
+					discountScope: ["services", "services"],
+					vatPercentage: 5,
+					vatScope: ["services", "drugs", "drugs"]
+				})
+			);
+			expect(duplicated).toEqual(single);
+			expect(duplicated.discountableAmount).toBe(1000);
 		});
 
 		it("applies no discount when the discountable base is zero", () => {

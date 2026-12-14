@@ -104,7 +104,10 @@ export function normalizeScope(scope: string[] | null | undefined): BillCategory
 	const normalized = scope.filter((category): category is BillCategory =>
 		allowed.has(category)
 	);
-	return normalized.length > 0 ? normalized : [...BILL_CATEGORIES];
+	// Dedupe (first-seen order): a duplicated category must never
+	// double-count its base in discount/VAT calculations.
+	const deduped = [...new Set(normalized)];
+	return deduped.length > 0 ? deduped : [...BILL_CATEGORIES];
 }
 
 /**
