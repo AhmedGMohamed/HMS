@@ -7,20 +7,24 @@ import {
 
 
 
+// Shared warehouse stats aggregate for getAllWarehouses/getWarehouseById.
+// Each metric is a scalar subselect over ONE domain so the drug SUM is
+// never multiplied by the medical-supply join fan-out (and vice versa).
+// Counts are per-domain (COUNT(DISTINCT ...) preserved for drug ids).
+const warehouseStatsColumns = `
+                    COALESCE((SELECT COUNT(*) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_shipments,
+                    COALESCE((SELECT COUNT(DISTINCT drug_id) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_drugs,
+                    COALESCE((SELECT SUM(quantity * buy_price) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_stock_value,
+                    COALESCE((SELECT COUNT(*) FROM MedicalSupplyShipment mss WHERE mss.warehouse_id = w.warehouse_id), 0) as total_medical_supply_shipments`;
+
 export class WarehouseModel {
 	async getAllWarehouses(): Promise<WarehouseWithStats[]> {
 		try {
 			const sql = `
                 SELECT 
                     w.*,
-                    COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
-                    COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value,
-                    COALESCE(COUNT(DISTINCT mss.shipment_id), 0) as total_medical_supply_shipments
+                    ${warehouseStatsColumns}
                 FROM Warehouse w
-                LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
-                LEFT JOIN MedicalSupplyShipment mss ON w.warehouse_id = mss.warehouse_id
-                GROUP BY w.warehouse_id, w.name, w.location
                 ORDER BY w.name;
             `;
 			const result = await query(sql);
@@ -37,15 +41,9 @@ export class WarehouseModel {
 			const sql = `
                 SELECT 
                     w.*,
-                    COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
-                    COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value,
-                    COALESCE(COUNT(DISTINCT mss.shipment_id), 0) as total_medical_supply_shipments
+                    ${warehouseStatsColumns}
                 FROM Warehouse w
-                LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
-                LEFT JOIN MedicalSupplyShipment mss ON w.warehouse_id = mss.warehouse_id
-                WHERE w.warehouse_id = $1
-                GROUP BY w.warehouse_id, w.name, w.location;
+                WHERE w.warehouse_id = $1;
             `;
 			const result = await query(sql, [warehouseId]);
 			return result.rows[0] || null;

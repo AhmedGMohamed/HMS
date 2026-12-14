@@ -40,6 +40,59 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			// Additive metric: eye-drops shipment lives in Emergency Storage.
 			expect(Number(emergency.total_medical_supply_shipments)).toBe(1);
 		});
+
+		it("does not fan out total_stock_value across medical-supply shipments", async () => {
+			const probe = await warehouseModel.createWarehouse({
+				name: "Fanout Probe Warehouse",
+				location: "Lab"
+			});
+			const insertDrug = async (quantity: number, buyPrice: number) => {
+				await query(
+					`INSERT INTO DrugShipment (
+						drug_id, warehouse_id, buy_quantity, quantity, buy_price, expiry_date, created_by_user_id
+					) VALUES ($1, $2, $3, $3, $4, CURRENT_DATE + INTERVAL '1 year', $5)`,
+					[
+						insertedData.drugCards.paracetamol.drug_id,
+						probe.warehouse_id,
+						quantity,
+						buyPrice,
+						insertedData.users.admin.user_id
+					]
+				);
+			};
+			const insertSupply = async () => {
+				await query(
+					`INSERT INTO MedicalSupplyShipment (
+						supply_id, warehouse_id, buy_quantity, quantity, buy_price, expiry_date, created_by_user_id
+					) VALUES ($1, $2, 4, 4, 9.99, CURRENT_DATE + INTERVAL '1 year', $3)`,
+					[
+						insertedData.medicalSupplies.disposableSyringe.supply_id,
+						probe.warehouse_id,
+						insertedData.users.admin.user_id
+					]
+				);
+			};
+			await insertDrug(10, 2.0); // 20.00
+			await insertDrug(3, 7.5); // 22.50 — drug-only sum 42.50
+			await insertSupply();
+			await insertSupply();
+			await insertSupply();
+
+			const byId = await warehouseModel.getWarehouseById(
+				probe.warehouse_id
+			);
+			expect(Number(byId!.total_shipments)).toBe(2);
+			expect(Number(byId!.total_drugs)).toBe(1);
+			expect(Number(byId!.total_stock_value)).toBeCloseTo(42.5, 2);
+			expect(Number(byId!.total_medical_supply_shipments)).toBe(3);
+
+			const all = await warehouseModel.getAllWarehouses();
+			const listed = all.find(
+				(r) => r.warehouse_id === probe.warehouse_id
+			)!;
+			expect(Number(listed.total_stock_value)).toBeCloseTo(42.5, 2);
+			expect(Number(listed.total_medical_supply_shipments)).toBe(3);
+		});
 	});
 
 	describe("getWarehouseById", () => {
