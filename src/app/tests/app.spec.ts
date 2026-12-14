@@ -55,18 +55,29 @@ import { createApp } from "../app.js";
 		expect(res.body).toEqual({ error: "Not found" });
 	});
 
+	// Artifact-independent assertions (BLOCKING 3): whatever
+	// index.html is on disk — our stub or a real renderer build —
+	// the fallback must answer 200 text/html with a non-empty body.
+	// The stub-specific text is asserted only when the stub is what
+	// was served (createdStub, set by beforeAll above).
 	it("unknown non-API path falls through to the SPA fallback (200 HTML shell)", async () => {
 		const res = await request(app).get("/some/client/route");
 		expect(res.status).toBe(200);
 		expect(res.type).toContain("html");
-		expect(res.text).toContain("spa-stub");
+		expect(res.text.length).toBeGreaterThan(0);
+		if (createdStub) {
+			expect(res.text).toContain("spa-stub");
+		}
 	});
 
 	it("deep link /patients/3 also serves the SPA shell (200)", async () => {
 		const res = await request(app).get("/patients/3");
 		expect(res.status).toBe(200);
 		expect(res.type).toContain("html");
-		expect(res.text).toContain("spa-stub");
+		expect(res.text.length).toBeGreaterThan(0);
+		if (createdStub) {
+			expect(res.text).toContain("spa-stub");
+		}
 	});
 
 	it("unauthenticated protected route returns 401", async () => {
