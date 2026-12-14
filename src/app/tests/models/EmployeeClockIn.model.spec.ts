@@ -64,10 +64,10 @@ describe("EmployeeClockInModel", () => {
 			const { rows } = await EmployeeClockInModel.getAllClockIns();
 
 			expect(rows[0].employee_id).toBe(
-				insertedData.employees[2].employee_id
+				insertedData.employees.maryBrown.employee_id
 			);
 			expect(rows[1].employee_id).toBe(
-				insertedData.employees[3].employee_id
+				insertedData.employees.jamesWilson.employee_id
 			);
 		});
 
@@ -108,7 +108,7 @@ describe("EmployeeClockInModel", () => {
 			});
 			expect(byName.total).toBe(1);
 			expect(byName.rows[0].employee_id).toBe(
-				insertedData.employees[2].employee_id
+				insertedData.employees.maryBrown.employee_id
 			);
 
 			const byType = await EmployeeClockInModel.getAllClockIns({
@@ -119,7 +119,7 @@ describe("EmployeeClockInModel", () => {
 
 		it("should apply an inclusive from/to date range", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const employeeId = insertedData.employees[0].employee_id;
+			const employeeId = insertedData.employees.johnSmith.employee_id;
 			await insertClockIn(
 				employeeId,
 				"date_trunc('day', now()) + interval '12 hours'",
@@ -164,8 +164,8 @@ describe("EmployeeClockInModel", () => {
 				dir: "asc"
 			});
 			expect(asc.rows.map((row) => row.employee_id)).toEqual([
-				insertedData.employees[3].employee_id,
-				insertedData.employees[2].employee_id
+				insertedData.employees.jamesWilson.employee_id,
+				insertedData.employees.maryBrown.employee_id
 			]);
 
 			const desc = await EmployeeClockInModel.getAllClockIns({
@@ -173,8 +173,8 @@ describe("EmployeeClockInModel", () => {
 				dir: "desc"
 			});
 			expect(desc.rows.map((row) => row.employee_id)).toEqual([
-				insertedData.employees[2].employee_id,
-				insertedData.employees[3].employee_id
+				insertedData.employees.maryBrown.employee_id,
+				insertedData.employees.jamesWilson.employee_id
 			]);
 		});
 
@@ -196,13 +196,13 @@ describe("EmployeeClockInModel", () => {
 		it("should sort by pay deduction", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[0].employee_id,
+				insertedData.employees.johnSmith.employee_id,
 				"now() - interval '5 hours'",
 				"now() - interval '1 hour'",
 				100
 			);
 			await insertClockIn(
-				insertedData.employees[1].employee_id,
+				insertedData.employees.sarahJohnson.employee_id,
 				"now() - interval '4 hours'",
 				"now() - interval '1 hour'",
 				25
@@ -232,7 +232,7 @@ describe("EmployeeClockInModel", () => {
 			expect(total).toBe(1);
 			expect(rows.length).toBe(1);
 			expect(rows[0].employee_id).toBe(
-				insertedData.employees[3].employee_id
+				insertedData.employees.jamesWilson.employee_id
 			);
 			expect(rows[0].clock_out).toBeNull();
 			expect(rows[0].shift_start_time).toBeTruthy();
@@ -241,7 +241,7 @@ describe("EmployeeClockInModel", () => {
 
 		it("should paginate with a stable total", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const ids = insertedData.employees.map(
+			const ids = insertedData.employees.all.map(
 				(employee) => employee.employee_id
 			);
 			for (const id of ids.slice(0, 3)) {
@@ -265,7 +265,7 @@ describe("EmployeeClockInModel", () => {
 
 		it("should filter missing clock-outs against the given day", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const employeeId = insertedData.employees[0].employee_id;
+			const employeeId = insertedData.employees.johnSmith.employee_id;
 			await insertClockIn(
 				employeeId,
 				"date_trunc('day', now()) - interval '3 days' + interval '10 hours'",
@@ -290,12 +290,12 @@ describe("EmployeeClockInModel", () => {
 		it("should sort by employee name", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[2].employee_id,
+				insertedData.employees.maryBrown.employee_id,
 				"now() - interval '1 hour'",
 				null
 			);
 			await insertClockIn(
-				insertedData.employees[3].employee_id,
+				insertedData.employees.jamesWilson.employee_id,
 				"now() - interval '2 hours'",
 				null
 			);
@@ -305,15 +305,15 @@ describe("EmployeeClockInModel", () => {
 				dir: "asc"
 			});
 			expect(asc.rows.map((row) => row.employee_id)).toEqual([
-				insertedData.employees[3].employee_id,
-				insertedData.employees[2].employee_id
+				insertedData.employees.jamesWilson.employee_id,
+				insertedData.employees.maryBrown.employee_id
 			]);
 		});
 
 		it("should invert the direction for the duration sort", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const longId = insertedData.employees[0].employee_id;
-			const shortId = insertedData.employees[1].employee_id;
+			const longId = insertedData.employees.johnSmith.employee_id;
+			const shortId = insertedData.employees.sarahJohnson.employee_id;
 			await insertClockIn(longId, "now() - interval '10 hours'", null);
 			await insertClockIn(shortId, "now() - interval '2 hours'", null);
 
@@ -333,7 +333,7 @@ describe("EmployeeClockInModel", () => {
 
 		it("should return the whole set when unbounded", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			for (const employee of insertedData.employees.slice(0, 4)) {
+			for (const employee of insertedData.employees.all.slice(0, 4)) {
 				await insertClockIn(
 					employee.employee_id,
 					"now() - interval '1 hour'",
@@ -357,7 +357,7 @@ describe("EmployeeClockInModel", () => {
 		it("should report a zero-anomaly open row", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[0].employee_id,
+				insertedData.employees.johnSmith.employee_id,
 				"date_trunc('day', now()) + interval '1 day'",
 				null
 			);
@@ -373,7 +373,7 @@ describe("EmployeeClockInModel", () => {
 		it("should count shifts beyond the 12h fatigue ceiling", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[0].employee_id,
+				insertedData.employees.johnSmith.employee_id,
 				"now() - interval '13 hours'",
 				null
 			);
@@ -386,7 +386,7 @@ describe("EmployeeClockInModel", () => {
 		it("should count open rows that predate today", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[0].employee_id,
+				insertedData.employees.johnSmith.employee_id,
 				"now() - interval '3 days'",
 				null
 			);
@@ -399,8 +399,8 @@ describe("EmployeeClockInModel", () => {
 
 		it("should list open and duplicate employee ids", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const duplicateId = insertedData.employees[0].employee_id;
-			const singleId = insertedData.employees[1].employee_id;
+			const duplicateId = insertedData.employees.johnSmith.employee_id;
+			const singleId = insertedData.employees.sarahJohnson.employee_id;
 			await insertClockIn(
 				duplicateId,
 				"now() - interval '1 hour'",

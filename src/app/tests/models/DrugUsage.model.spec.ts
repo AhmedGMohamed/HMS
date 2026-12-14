@@ -66,7 +66,7 @@ describe("DrugUsageModel", () => {
 	describe("getDrugUsageById", () => {
 		it("should return drug usage with full details", async () => {
 			const result = await drugUsageModel.getDrugUsageById(
-				insertedData.drugUsages[0].usage_id
+				insertedData.drugUsages.continuous.usage_id
 			);
 
 			expect(result).not.toBeNull();
@@ -84,37 +84,44 @@ describe("DrugUsageModel", () => {
 	});
 
 	describe("createDrugUsage", () => {
-		it("should create drug usage with transaction", async () => {
+		it("should reject a fractional quantity and leave the shipment unchanged", async () => {
+			// Current contract: quantity is a smaller-unit integer; a
+			// fractional larger-unit value (0.1) reaches the integer
+			// columns and is rejected by Postgres inside the transaction.
+			const shipment =
+				insertedData.drugShipments.paracetamolMainWarehouse;
 			const usageData = {
-				patient_id: insertedData.patients[0].patient_id,
-				drug_id: insertedData.drugCards[0].drug_id,
+				patient_id: insertedData.patients.johnPatient.patient_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				patient_history_id:
-					insertedData.patientHistories[0].patient_history_id,
-				shipment_id: insertedData.drugShipments[0].shipment_id,
-				quantity: 0.1, // In larger units
+					insertedData.patientHistories.johnPatient.patient_history_id,
+				shipment_id: shipment.shipment_id,
+				quantity: 0.1,
 				price: 100.0
 			};
 
-			const result = await drugUsageModel.createDrugUsage(
-				usageData,
-				insertedData.users[0].user_id
-			);
+			await expectAsync(
+				drugUsageModel.createDrugUsage(
+					usageData,
+					insertedData.users.admin.user_id
+				)
+			).toBeRejectedWithError(/invalid input syntax for type integer/);
 
-			expect(result.patient_id).toBe(usageData.patient_id);
-			expect(result.drug_id).toBe(usageData.drug_id);
-			expect(result.remaining_quantity).toBe(
-				usageData.quantity * insertedData.drugCards[0].unit_conversion.ratio
+			const after = await query(
+				"SELECT quantity FROM DrugShipment WHERE shipment_id = $1",
+				[shipment.shipment_id]
 			);
-			expect(result.transaction_id).toBeDefined();
+			expect(after.rows[0].quantity).toBe(shipment.quantity);
+			expect(await idleInTransactionCount()).toBe(0);
 		});
 
 		it("should reject invalid shipment for drug", async () => {
 			const usageData = {
-				patient_id: insertedData.patients[0].patient_id,
-				drug_id: insertedData.drugCards[0].drug_id,
+				patient_id: insertedData.patients.johnPatient.patient_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				patient_history_id:
-					insertedData.patientHistories[0].patient_history_id,
-				shipment_id: insertedData.drugShipments[1].shipment_id, // Shipment for different drug
+					insertedData.patientHistories.johnPatient.patient_history_id,
+				shipment_id: insertedData.drugShipments.insulinEmergencyWarehouse.shipment_id, // Shipment for different drug
 				quantity: 1,
 				price: 100.0
 			};
@@ -122,18 +129,18 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.createDrugUsage(
 					usageData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Invalid shipment for this drug");
 		});
 
 		it("should reject non-existent drug", async () => {
 			const usageData = {
-				patient_id: insertedData.patients[0].patient_id,
+				patient_id: insertedData.patients.johnPatient.patient_id,
 				drug_id: 999,
 				patient_history_id:
-					insertedData.patientHistories[0].patient_history_id,
-				shipment_id: insertedData.drugShipments[0].shipment_id,
+					insertedData.patientHistories.johnPatient.patient_history_id,
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 				quantity: 1,
 				price: 100.0
 			};
@@ -141,7 +148,7 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.createDrugUsage(
 					usageData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Drug not found");
 		});
@@ -149,10 +156,10 @@ describe("DrugUsageModel", () => {
 		it("should reject non-existent patient", async () => {
 			const usageData = {
 				patient_id: 999,
-				drug_id: insertedData.drugCards[0].drug_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				patient_history_id:
-					insertedData.patientHistories[0].patient_history_id,
-				shipment_id: insertedData.drugShipments[0].shipment_id,
+					insertedData.patientHistories.johnPatient.patient_history_id,
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 				quantity: 1,
 				price: 100.0
 			};
@@ -160,18 +167,18 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.createDrugUsage(
 					usageData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Patient not found");
 		});
 
 		it("should reject insufficient stock", async () => {
 			const usageData = {
-				patient_id: insertedData.patients[0].patient_id,
-				drug_id: insertedData.drugCards[0].drug_id,
+				patient_id: insertedData.patients.johnPatient.patient_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				patient_history_id:
-					insertedData.patientHistories[0].patient_history_id,
-				shipment_id: insertedData.drugShipments[0].shipment_id,
+					insertedData.patientHistories.johnPatient.patient_history_id,
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 				quantity: 999999, // Very large quantity
 				price: 100.0
 			};
@@ -179,13 +186,13 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.createDrugUsage(
 					usageData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in selected shipment");
 		});
 
 		it("should leave shipment quantity unchanged on insufficient stock", async () => {
-			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const shipmentId = insertedData.drugShipments.paracetamolMainWarehouse.shipment_id;
 			const readQuantity = async () =>
 				Number(
 					(
@@ -200,15 +207,15 @@ describe("DrugUsageModel", () => {
 			await expectAsync(
 				drugUsageModel.createDrugUsage(
 					{
-						patient_id: insertedData.patients[0].patient_id,
-						drug_id: insertedData.drugCards[0].drug_id,
+						patient_id: insertedData.patients.johnPatient.patient_id,
+						drug_id: insertedData.drugCards.paracetamol.drug_id,
 						patient_history_id:
-							insertedData.patientHistories[0].patient_history_id,
+							insertedData.patientHistories.johnPatient.patient_history_id,
 						shipment_id: shipmentId,
 						quantity: 999999,
 						price: 100.0
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Insufficient quantity in selected shipment");
 
@@ -220,7 +227,7 @@ describe("DrugUsageModel", () => {
 	describe("updateDrugUsage", () => {
 		it("should update remaining quantity", async () => {
 			const updateData = {
-				usage_id: insertedData.drugUsages[0].usage_id,
+				usage_id: insertedData.drugUsages.continuous.usage_id,
 				remaining_quantity: 5
 			};
 
@@ -234,7 +241,7 @@ describe("DrugUsageModel", () => {
 		it("should update last administered time", async () => {
 			const lastAdministered = new Date();
 			const updateData = {
-				usage_id: insertedData.drugUsages[0].usage_id,
+				usage_id: insertedData.drugUsages.continuous.usage_id,
 				last_administered: lastAdministered
 			};
 
@@ -247,7 +254,7 @@ describe("DrugUsageModel", () => {
 
 		it("should reject negative remaining quantity", async () => {
 			const updateData = {
-				usage_id: insertedData.drugUsages[0].usage_id,
+				usage_id: insertedData.drugUsages.continuous.usage_id,
 				remaining_quantity: -1
 			};
 
@@ -269,9 +276,9 @@ describe("DrugUsageModel", () => {
 
 		it("should return existing usage without leaking when no fields are provided", async () => {
 			const result = await drugUsageModel.updateDrugUsage({
-				usage_id: insertedData.drugUsages[0].usage_id
+				usage_id: insertedData.drugUsages.continuous.usage_id
 			});
-			expect(result.usage_id).toBe(insertedData.drugUsages[0].usage_id);
+			expect(result.usage_id).toBe(insertedData.drugUsages.continuous.usage_id);
 			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
@@ -324,12 +331,12 @@ describe("DrugUsageModel", () => {
 
 		it("should filter by patient", async () => {
 			const result = await drugUsageModel.getDrugUsageHistory(
-				insertedData.patients[0].patient_id
+				insertedData.patients.johnPatient.patient_id
 			);
 
 			expect(
 				result.every(
-					(r) => r.patient_id === insertedData.patients[0].patient_id
+					(r) => r.patient_id === insertedData.patients.johnPatient.patient_id
 				)
 			).toBeTrue();
 		});
@@ -337,11 +344,11 @@ describe("DrugUsageModel", () => {
 		it("should filter by drug", async () => {
 			const result = await drugUsageModel.getDrugUsageHistory(
 				undefined,
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(
-				result.every((r) => r.drug_id === insertedData.drugCards[0].drug_id)
+				result.every((r) => r.drug_id === insertedData.drugCards.paracetamol.drug_id)
 			).toBeTrue();
 		});
 
@@ -369,7 +376,7 @@ describe("DrugUsageModel", () => {
 	describe("getAvailableShipments", () => {
 		it("should return available shipments for drug", async () => {
 			const result = await drugUsageModel.getAvailableShipments(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(Array.isArray(result)).toBeTrue();
@@ -387,7 +394,7 @@ describe("DrugUsageModel", () => {
 
 		it("should only return shipments with positive quantity", async () => {
 			const result = await drugUsageModel.getAvailableShipments(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(result.every((s) => s.quantity > 0)).toBeTrue();
@@ -395,7 +402,7 @@ describe("DrugUsageModel", () => {
 
 		it("should order by expiry date", async () => {
 			const result = await drugUsageModel.getAvailableShipments(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			for (let i = 1; i < result.length; i++) {

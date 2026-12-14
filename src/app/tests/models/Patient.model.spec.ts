@@ -30,8 +30,20 @@ describe("PatientModel", () => {
 			// Assert
 			expect(result.rows.length).toBe(3);
 			expect(result.total).toBe(3);
-			expect(result.rows).toContain(insertedData.patients[0]);
-			expect(result.rows).toContain(insertedData.patients[1]);
+			// Rows carry joined columns (e.g. insurance_company_name), so
+			// match the seeded subset instead of deep-equality containment.
+			expect(result.rows).toContain(
+				jasmine.objectContaining({
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					name: insertedData.patients.johnPatient.name
+				})
+			);
+			expect(result.rows).toContain(
+				jasmine.objectContaining({
+					patient_id: insertedData.patients.bobJohnson.patient_id,
+					name: insertedData.patients.bobJohnson.name
+				})
+			);
 		});
 
 		it("should return empty array when no patients exist", async () => {
@@ -45,7 +57,7 @@ describe("PatientModel", () => {
 	describe("getPatientById", () => {
 		it("should return patient by id", async () => {
 			// Arrange
-			const seededPatient = insertedData.patients[0];
+			const seededPatient = insertedData.patients.johnPatient;
 
 			// Act
 			const result = await patientModel.getPatientById(
@@ -72,7 +84,7 @@ describe("PatientModel", () => {
 				gender: "male" as const,
 				payment_type: "cash" as const,
 				quick_check: false,
-				created_by_user_id: insertedData.users[0].user_id
+				created_by_user_id: insertedData.users.admin.user_id
 			};
 
 			const result = await patientModel.createPatient(patientData);
@@ -92,7 +104,7 @@ describe("PatientModel", () => {
 				phone: "9876543210",
 				address: "456 Test St",
 				payment_type: "insurance" as const,
-				insurance_id: insertedData.insuranceCompanies[0].insurance_id,
+				insurance_id: insertedData.insuranceCompanies.medicare.insurance_id,
 				insurance_card_id: "INS123",
 				guardian_info: {
 					name: "Guardian Name",
@@ -118,11 +130,11 @@ describe("PatientModel", () => {
 				gender: "female" as const,
 				payment_type: "cash" as const,
 				quick_check: false,
-				created_by_user_id: insertedData.users[0].user_id,
+				created_by_user_id: insertedData.users.admin.user_id,
 				admit_patient: true,
 				diagnosis: "Admitted via create",
-				attending_doctors: [insertedData.doctors[0].doctor_id],
-				attending_nurses: [insertedData.employees[2].employee_id]
+				attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+				attending_nurses: [insertedData.employees.maryBrown.employee_id]
 			};
 
 			const result = await patientModel.createPatient(patientData);
@@ -142,11 +154,11 @@ describe("PatientModel", () => {
 				gender: "male" as const,
 				payment_type: "cash" as const,
 				quick_check: false,
-				created_by_user_id: insertedData.users[0].user_id,
+				created_by_user_id: insertedData.users.admin.user_id,
 				admit_patient: true,
 				diagnosis: "Admitted via create",
 				attending_doctors: [999999],
-				attending_nurses: [insertedData.employees[2].employee_id]
+				attending_nurses: [insertedData.employees.maryBrown.employee_id]
 			};
 
 			await expectAsync(patientModel.createPatient(patientData)).toBeRejectedWithError("Doctor not found");
@@ -160,7 +172,7 @@ describe("PatientModel", () => {
 
 	describe("updatePatient", () => {
 		it("should update allowlisted columns only, ignoring crafted and sensitive keys", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 			const payload = {
 				patient_id: seeded.patient_id,
 				phone: "5550001111",
@@ -183,7 +195,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should still apply guardian_info updates and clear it when set to null", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 			const guardianInfo = {
 				name: "New Guardian",
 				phone: "1112223333",
@@ -205,7 +217,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should apply a diagnosis-only update to the open admission in the same transaction", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 
 			const result = await patientModel.updatePatient({
 				patient_id: seeded.patient_id,
@@ -220,7 +232,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject and persist nothing when diagnosis targets a patient who is not admitted", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 
 			await expectAsync(
 				patientModel.updatePatient({
@@ -235,7 +247,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should roll back the patient update when attending-doctor assignment fails", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 
 			await expectAsync(
 				patientModel.updatePatient({
@@ -250,7 +262,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should not leak an open transaction on a no-field update", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 
 			const result = await patientModel.updatePatient({
 				patient_id: seeded.patient_id
@@ -266,7 +278,7 @@ describe("PatientModel", () => {
 
 	describe("admitPatient", () => {
 		it("should admit a discharged patient with admission, bill and staff assignments", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			// quick_check omitted on purpose: the auto-admission-services
 			// path re-reads the current admission, which only works if it
 			// runs on the transaction executor (uncommitted row).
@@ -274,10 +286,10 @@ describe("PatientModel", () => {
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Admitted for observation",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.admission.diagnosis).toBe("Admitted for observation");
@@ -293,7 +305,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown doctor and admit nothing", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 
 			await expectAsync(
 				patientModel.admitPatient(
@@ -303,7 +315,7 @@ describe("PatientModel", () => {
 						attending_doctors: [999999],
 						attending_nurses: []
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Doctor not found");
 
@@ -313,17 +325,17 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject a second admission without leaking an open transaction", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
 
 			await expectAsync(
 				patientModel.admitPatient(
 					{
 						patient_id: seeded.patient_id,
 						diagnosis: "Duplicate admission",
-						attending_doctors: [insertedData.doctors[0].doctor_id],
+						attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
 						attending_nurses: []
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Patient is already admitted");
 
@@ -336,7 +348,16 @@ describe("PatientModel", () => {
 
 	describe("dischargePatient", () => {
 		it("should discharge the admitted patient and return the final bill", async () => {
-			const seeded = insertedData.patients[0];
+			const seeded = insertedData.patients.johnPatient;
+
+			// Arrange a bill-linked admission, mirroring admitPatient
+			// (which always creates a Bill and links PatientHistory.bill_id).
+			// The seeded history is bill-less by construction (see A9a
+			// investigation in counts-ledger.md), so link the seeded bill.
+			await query(
+				"UPDATE PatientHistory SET bill_id = $1 WHERE patient_id = $2 AND discharge_time IS NULL",
+				[insertedData.bills.johnsBill.bill_id, seeded.patient_id]
+			);
 
 			const result = await patientModel.dischargePatient({
 				patient_id: seeded.patient_id,
@@ -344,7 +365,10 @@ describe("PatientModel", () => {
 			});
 
 			expect(result.patient.is_active).toBe(false);
-			expect(result.finalBill.bill_id).toBeGreaterThan(0);
+			expect(result.finalBill.bill_id).toBe(
+				insertedData.bills.johnsBill.bill_id
+			);
+			expect(Number(result.finalBill.total_amount)).toBe(1500);
 			expect(await patientModel.getCurrentAdmission(seeded.patient_id)).toBeNull();
 
 			const { rows } = await query(
@@ -356,7 +380,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject when the patient is not currently admitted", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 
 			await expectAsync(
 				patientModel.dischargePatient({
@@ -383,23 +407,23 @@ describe("PatientModel", () => {
 
 	describe("addServiceToPatient", () => {
 		it("should add a once service with its bill detail at the admission pricelist price", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Service add admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			// services[1] is a "once" service priced at 100 on every pricelist
-			const service = insertedData.services[1];
+			// services.medicalCheck is a "once" service priced at 100 on every pricelist
+			const service = insertedData.services.medicalCheck;
 
 			const result = await patientModel.addServiceToPatient(
 				seeded.patient_id,
 				service.service_id,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.service.service_id).toBe(service.service_id);
@@ -419,15 +443,15 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown service without leaking a transaction", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Service add admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 			const before = await query(
 				"SELECT COUNT(*)::int AS c FROM ActivePatientService WHERE patient_id = $1",
@@ -438,7 +462,7 @@ describe("PatientModel", () => {
 				patientModel.addServiceToPatient(
 					seeded.patient_id,
 					999999,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Service not found");
 
@@ -457,26 +481,26 @@ describe("PatientModel", () => {
 
 	describe("stopServiceForPatient", () => {
 		it("should deactivate an active service and stamp its end date", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Service stop admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			// services[0] is a daily service, so the row starts active
+			// services.roomService is a daily service, so the row starts active
 			await patientModel.addServiceToPatient(
 				seeded.patient_id,
-				insertedData.services[0].service_id,
-				insertedData.users[0].user_id
+				insertedData.services.roomService.service_id,
+				insertedData.users.admin.user_id
 			);
 
 			const apsRows = await query(
 				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
-				[seeded.patient_id, insertedData.services[0].service_id]
+				[seeded.patient_id, insertedData.services.roomService.service_id]
 			);
 			const apsId = apsRows.rows[0].active_service_id;
 
@@ -491,7 +515,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown active service without leaking a transaction", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 
 			await expectAsync(
 				patientModel.stopServiceForPatient(seeded.patient_id, 999999)
@@ -506,27 +530,27 @@ describe("PatientModel", () => {
 
 	describe("removeServiceFromPatient", () => {
 		it("should delete the service and its bill detail and void its payments", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Service remove admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 			const admission = await patientModel.getCurrentAdmission(
 				seeded.patient_id
 			);
 			await patientModel.addServiceToPatient(
 				seeded.patient_id,
-				insertedData.services[1].service_id,
-				insertedData.users[0].user_id
+				insertedData.services.medicalCheck.service_id,
+				insertedData.users.admin.user_id
 			);
 			const apsRows = await query(
 				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
-				[seeded.patient_id, insertedData.services[1].service_id]
+				[seeded.patient_id, insertedData.services.medicalCheck.service_id]
 			);
 			const apsId = apsRows.rows[0].active_service_id;
 
@@ -537,8 +561,8 @@ describe("PatientModel", () => {
 				 ) VALUES ($1, 100, 'service', 100, false, false, $2)
 				 RETURNING payment_id`,
 				[
-					insertedData.doctors[0].doctor_id,
-					insertedData.users[0].user_id
+					insertedData.doctors.johnSmith.doctor_id,
+					insertedData.users.admin.user_id
 				]
 			);
 			await query(
@@ -574,15 +598,15 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown patient service without leaking a transaction", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Service remove admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await expectAsync(
@@ -598,17 +622,17 @@ describe("PatientModel", () => {
 
 	describe("addDrugToPatientBill", () => {
 		it("should add a bill detail for an admitted patient", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			const admitted = await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Drug bill admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const shipmentId = insertedData.drugShipments.paracetamolMainWarehouse.shipment_id;
 
 			await patientModel.addDrugToPatientBill(seeded.patient_id, shipmentId, 2, 50);
 
@@ -620,7 +644,7 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject for a patient that is not admitted without leaking a transaction", async () => {
-			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const shipmentId = insertedData.drugShipments.paracetamolMainWarehouse.shipment_id;
 
 			await expectAsync(
 				patientModel.addDrugToPatientBill(999999, shipmentId, 1, 10)
@@ -635,18 +659,18 @@ describe("PatientModel", () => {
 
 	describe("removeDrugFromPatient", () => {
 		it("should remove the usage and transaction and restore shipment quantity", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Drug remove admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			// drugUsages[2] belongs to patients[1]
-			const usage = insertedData.drugUsages[2];
+			// drugUsages.newlyPrescribed belongs to patients.bobJohnson
+			const usage = insertedData.drugUsages.newlyPrescribed;
 			const before = await query(
 				"SELECT ds.quantity AS shipment_qty, dt.quantity AS transaction_qty, dt.shipment_id FROM DrugUsage du JOIN DrugTransaction dt ON du.transaction_id = dt.transaction_id JOIN DrugShipment ds ON dt.shipment_id = ds.shipment_id WHERE du.usage_id = $1",
 				[usage.usage_id]
@@ -676,15 +700,15 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown usage without leaking a transaction", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Drug remove admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await expectAsync(
@@ -700,17 +724,17 @@ describe("PatientModel", () => {
 
 	describe("addMedicalSupplyToPatient", () => {
 		it("should decrement shipment, create usage/transaction/bill detail", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Supply add admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			const shipment = insertedData.medicalSupplyShipments[0];
+			const shipment = insertedData.medicalSupplyShipments.syringeMainWarehouse;
 			const before = await query(
 				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
 				[shipment.shipment_id]
@@ -722,7 +746,7 @@ describe("PatientModel", () => {
 				shipment.shipment_id,
 				2,
 				30,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.usage_id).toBeGreaterThan(0);
@@ -743,17 +767,17 @@ describe("PatientModel", () => {
 		});
 
 		it("should reject an unknown supply without changing shipment quantity", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Supply add admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			const shipment = insertedData.medicalSupplyShipments[0];
+			const shipment = insertedData.medicalSupplyShipments.syringeMainWarehouse;
 			const before = await query(
 				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
 				[shipment.shipment_id]
@@ -766,7 +790,7 @@ describe("PatientModel", () => {
 					shipment.shipment_id,
 					1,
 					10,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Medical supply not found");
 
@@ -785,17 +809,17 @@ describe("PatientModel", () => {
 
 	describe("removeMedicalSupplyFromPatient", () => {
 		it("should reverse an added supply: usage, transaction and bill detail removed, quantity restored", async () => {
-			const seeded = insertedData.patients[1];
+			const seeded = insertedData.patients.bobJohnson;
 			await patientModel.admitPatient(
 				{
 					patient_id: seeded.patient_id,
 					diagnosis: "Supply remove admission",
-					attending_doctors: [insertedData.doctors[0].doctor_id],
-					attending_nurses: [insertedData.employees[2].employee_id]
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
-			const shipment = insertedData.medicalSupplyShipments[0];
+			const shipment = insertedData.medicalSupplyShipments.syringeMainWarehouse;
 			const before = await query(
 				"SELECT quantity FROM MedicalSupplyShipment WHERE shipment_id = $1",
 				[shipment.shipment_id]
@@ -807,13 +831,13 @@ describe("PatientModel", () => {
 				shipment.shipment_id,
 				2,
 				30,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await patientModel.removeMedicalSupplyFromPatient(
 				seeded.patient_id,
 				added.usage_id,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			const usageCount = await query(
@@ -844,9 +868,9 @@ describe("PatientModel", () => {
 		it("should reject an unknown usage without leaking a transaction", async () => {
 			await expectAsync(
 				patientModel.removeMedicalSupplyFromPatient(
-					insertedData.patients[1].patient_id,
+					insertedData.patients.bobJohnson.patient_id,
 					999999123,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Medical supply usage not found for this patient");
 

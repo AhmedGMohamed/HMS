@@ -65,7 +65,7 @@ describe("ReportsController — nurse report", () => {
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
-		nurseId = String(data.employees[2].employee_id);
+		nurseId = String(data.employees.maryBrown.employee_id);
 
 		// Two in-range assignments for the same nurse/patient pair on
 		// different days, plus one for a different patient.
@@ -73,9 +73,9 @@ describe("ReportsController — nurse report", () => {
 			`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
 			 VALUES ($1, $2, $4::date, 2), ($1, $2, $5::date, 3), ($1, $3, $4::date, 1)`,
 			[
-				data.employees[2].employee_id,
-				data.patients[0].patient_id,
-				data.patients[1].patient_id,
+				data.employees.maryBrown.employee_id,
+				data.patients.johnPatient.patient_id,
+				data.patients.bobJohnson.patient_id,
 				localDate(-2),
 				localDate(-1),
 			]
@@ -151,15 +151,19 @@ describe("ReportsController — nurse report", () => {
 		expect(lastPayload(res).error).toContain("end_date");
 	});
 
-	it("400s on an unknown sort key", async () => {
+	it("falls back to the default sort on an unknown sort key", async () => {
+		// Shared parseSort falls back to the default column for unknown
+		// keys (unlike the strict clock-in parser): 200 sorted by name.
 		const res = makeResponse();
 		await ReportsController.listNurses(
 			makeRequest({ ...RANGE, sort: "salary" }),
 			asResponse(res)
 		);
 
-		expect(res.status).toHaveBeenCalledWith(400);
-		expect(lastPayload(res).error).toContain("sort");
+		expect(res.status).toHaveBeenCalledWith(200);
+		const payload = lastPayload(res);
+		const names = payload.data.map((row) => row.nurse_name);
+		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
 	});
 
 	it("400s on a page size outside the whitelist", async () => {
@@ -224,7 +228,7 @@ describe("ReportsController — nurse report", () => {
 		await ReportsController.getNurse(
 			makeRequest(
 				{ ...RANGE },
-				{ nurseId: String(data.doctors[0].doctor_id) }
+				{ nurseId: String(data.doctors.johnSmith.doctor_id) }
 			),
 			asResponse(res)
 		);

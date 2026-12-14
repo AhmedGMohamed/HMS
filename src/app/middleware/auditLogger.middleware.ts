@@ -207,7 +207,7 @@ export async function auditLogger(
 		},
 		DELETE: {
 			// Patient routes
-			"/api/patients/:id/services/:serviceId":
+			"/api/patients/:id/services/:activeServiceId":
 				"Remove service from patient",
 
 			// Service routes
@@ -250,19 +250,25 @@ export async function auditLogger(
 	console.log(`${req.method} ${req.originalUrl}`);
 
 	const editedUrl = getUrlWithoutParams(req.originalUrl, req.params);
-	let log: CreateAuditLogDTO = {
-		user_id: req.user?.userId || 0,
-		action_type: routeDetails["actionTypes"][req.method],
-		details: {
-			url: req.originalUrl,
-			params: req.params,
-			query: req.query as Record<string, string | number>,
-			body: req.body,
-			description: routeDetails[req.method][editedUrl] || "Unknown"
-		}
-	};
 
-	await AuditLogModel.createAuditLog(log);
+	// Audit rows are only for authenticated calls: without a user the
+	// FK-backed insert (user_id defaulting to 0) would fail the request.
+	// Soft-skip the write and let the request proceed normally.
+	if (req.user?.userId) {
+		const log: CreateAuditLogDTO = {
+			user_id: req.user.userId,
+			action_type: routeDetails["actionTypes"][req.method],
+			details: {
+				url: req.originalUrl,
+				params: req.params,
+				query: req.query as Record<string, string | number>,
+				body: req.body,
+				description: routeDetails[req.method][editedUrl] || "Unknown"
+			}
+		};
+
+		await AuditLogModel.createAuditLog(log);
+	}
 
 	next();
 }
@@ -271,21 +277,30 @@ function getUrlWithoutParams(
 	originalUrl: string,
 	params: { [key: string]: string }
 ): string {
-	let editedUrl = originalUrl;
+	// Strip the query string first so route matching sees the bare path
+	// (Express originalUrl includes "?…" whenever a query is present).
+	const pathOnly = originalUrl.split("?")[0];
+	let editedUrl = pathOnly;
 	const paramKeys = Object.keys(params);
 
 	if (paramKeys) {
 		let lastAccessedKey = 0;
 
-		editedUrl = originalUrl
+		editedUrl = pathOnly
 			.split("/")
 			.map((subPath: string) => {
 				if (
 					subPath.includes(params[`${paramKeys[lastAccessedKey]}`]) &&
 					lastAccessedKey < paramKeys.length
 				) {
+					// Emit the actual param name (":activeServiceId",
+					// ":patientId", ...) not a blanket ":id": collapsing
+					// every param to ":id" made multi-param description
+					// keys unreachable. Single-param routes are named
+					// "id" in the route map, so they are unaffected.
+					const placeholder = `:${paramKeys[lastAccessedKey]}`;
 					lastAccessedKey++;
-					return ":id";
+					return placeholder;
 				}
 				return subPath;
 			})

@@ -31,7 +31,7 @@ describe("RoleController", () => {
 			mockRequest = {
 				body: {
 					name: "New Role",
-					permissions: [insertedData.permissions[0].permission_id]
+					permissions: [insertedData.permissions.byName.view_dashboard.permission_id]
 				}
 			};
 
@@ -77,7 +77,7 @@ describe("RoleController", () => {
 		it("should update valid role", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.roles[1].role_id.toString()
+					id: insertedData.roles.user.role_id.toString()
 				},
 				body: {
 					name: "Updated Role"
@@ -137,7 +137,7 @@ describe("RoleController", () => {
 		it("should reject deleting role with users", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.roles[0].role_id.toString() // Admin role
+					id: insertedData.roles.admin.role_id.toString() // Admin role
 				}
 			};
 
@@ -151,7 +151,7 @@ describe("RoleController", () => {
 		it("should return existing role", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.roles[0].role_id.toString()
+					id: insertedData.roles.admin.role_id.toString()
 				}
 			};
 
@@ -192,10 +192,10 @@ describe("RoleController", () => {
 			it("should assign valid permissions", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Limited User")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Limited User")!.role_id.toString()
 					},
 					body: {
-						permission_ids: [insertedData.permissions[0].permission_id]
+						permission_ids: [insertedData.permissions.byName.view_dashboard.permission_id]
 					}
 				};
 
@@ -213,7 +213,7 @@ describe("RoleController", () => {
 			it("should reject empty permission list", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles[1].role_id.toString()
+						id: insertedData.roles.user.role_id.toString()
 					},
 					body: {
 						permission_ids: []
@@ -251,10 +251,10 @@ describe("RoleController", () => {
 			it("should remove permissions", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Admin")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Admin")!.role_id.toString()
 					},
 					body: {
-						permission_ids: [insertedData.permissions[0].permission_id]
+						permission_ids: [insertedData.permissions.byName.view_dashboard.permission_id]
 					}
 				};
 
@@ -269,7 +269,7 @@ describe("RoleController", () => {
 			it("should reject empty permission list", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles[0].role_id.toString()
+						id: insertedData.roles.admin.role_id.toString()
 					},
 					body: {
 						permission_ids: []
@@ -289,10 +289,10 @@ describe("RoleController", () => {
 			it("should sync permissions", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Admin")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Admin")!.role_id.toString()
 					},
 					body: {
-						permission_ids: [insertedData.permissions[0].permission_id]
+						permission_ids: [insertedData.permissions.byName.view_dashboard.permission_id]
 					}
 				};
 
@@ -310,7 +310,7 @@ describe("RoleController", () => {
 			it("should handle empty permission list", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Admin")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Admin")!.role_id.toString()
 					},
 					body: {
 						permission_ids: []
@@ -333,10 +333,10 @@ describe("RoleController", () => {
 			it("should check single permission", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Admin")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Admin")!.role_id.toString()
 					},
 					query: {
-						permission: insertedData.permissions[0].feature_name
+						permission: insertedData.permissions.byName.view_dashboard.feature_name
 					}
 				};
 
@@ -353,7 +353,7 @@ describe("RoleController", () => {
 			it("should reject missing permission parameter", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles[0].role_id.toString()
+						id: insertedData.roles.admin.role_id.toString()
 					},
 					query: {}
 				};
@@ -371,12 +371,12 @@ describe("RoleController", () => {
 			it("should check multiple permissions", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles.find((r) => r.name === "Admin")!.role_id.toString()
+						id: insertedData.roles.all.find((r) => r.name === "Admin")!.role_id.toString()
 					},
 					query: {
 						permissions: [
-							insertedData.permissions[0].feature_name,
-							insertedData.permissions[1].feature_name
+							insertedData.permissions.byName.view_dashboard.feature_name,
+							insertedData.permissions.byName.manage_patients.feature_name
 						]
 					}
 				};
@@ -394,7 +394,7 @@ describe("RoleController", () => {
 			it("should reject invalid permissions parameter", async () => {
 				mockRequest = {
 					params: {
-						id: insertedData.roles[0].role_id.toString()
+						id: insertedData.roles.admin.role_id.toString()
 					},
 					query: {
 						permissions: "not-an-array"
@@ -424,7 +424,7 @@ describe("RoleController", () => {
 		});
 
 		it("should map deleting the system role to 400 SYSTEM_ROLE_PROTECTED", async () => {
-			const systemRole = insertedData.roles.find((r) => r.is_system)!;
+			const systemRole = insertedData.roles.all.find((r) => r.is_system)!;
 			mockRequest = { params: { id: String(systemRole.role_id) } };
 
 			await roleController.deleteRole(mockRequest, mockResponse);
@@ -437,7 +437,7 @@ describe("RoleController", () => {
 		});
 
 		it("should map deleting a privileged role to 400 ROLE_NAME_IMMUTABLE", async () => {
-			mockRequest = { params: { id: String(insertedData.roles[0].role_id) } };
+			mockRequest = { params: { id: String(insertedData.roles.admin.role_id) } };
 
 			await roleController.deleteRole(mockRequest, mockResponse);
 
@@ -449,7 +449,7 @@ describe("RoleController", () => {
 		});
 
 		it("should map deleting an in-use role to 400 ROLE_IN_USE", async () => {
-			mockRequest = { params: { id: String(insertedData.roles[1].role_id) } };
+			mockRequest = { params: { id: String(insertedData.roles.user.role_id) } };
 
 			await roleController.deleteRole(mockRequest, mockResponse);
 
@@ -462,7 +462,7 @@ describe("RoleController", () => {
 
 		it("should map renaming the Admin role to 400 ROLE_NAME_IMMUTABLE", async () => {
 			mockRequest = {
-				params: { id: String(insertedData.roles[0].role_id) },
+				params: { id: String(insertedData.roles.admin.role_id) },
 				body: { name: "Super Admin" }
 			};
 
@@ -476,7 +476,7 @@ describe("RoleController", () => {
 		});
 
 		it("should 404 for the system role on GET /:id", async () => {
-			const systemRole = insertedData.roles.find((r) => r.is_system)!;
+			const systemRole = insertedData.roles.all.find((r) => r.is_system)!;
 			mockRequest = { params: { id: String(systemRole.role_id) } };
 
 			await roleController.getRoleById(mockRequest, mockResponse);

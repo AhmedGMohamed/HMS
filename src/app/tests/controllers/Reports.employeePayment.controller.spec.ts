@@ -75,8 +75,8 @@ describe("ReportsController — employee payments", () => {
 		await query("DELETE FROM EmployeePayment");
 		await query("DELETE FROM EmployeeClockIn");
 
-		doctorId = String(data.employees[0].employee_id);
-		nurseId = String(data.employees[2].employee_id);
+		doctorId = String(data.employees.johnSmith.employee_id);
+		nurseId = String(data.employees.maryBrown.employee_id);
 
 		const { rows } = await query(
 			`INSERT INTO EmployeePayment
@@ -85,9 +85,9 @@ describe("ReportsController — employee payments", () => {
 			 VALUES ($1, 1000, 200, 'salary', true, false, $2::timestamp, $3)
 			 RETURNING payment_id`,
 			[
-				data.employees[0].employee_id,
+				data.employees.johnSmith.employee_id,
 				localStamp(-3),
-				data.users[0].user_id,
+				data.users.admin.user_id,
 			]
 		);
 		doctorPaymentId = String(rows[0].payment_id);
@@ -96,14 +96,14 @@ describe("ReportsController — employee payments", () => {
 			`INSERT INTO EmployeePayment
 			     (employee_id, payment_amount, payment_type, is_paid, is_void, issued_timestamp)
 			 VALUES ($1, 800, 'salary', false, false, $2::timestamp)`,
-			[data.employees[2].employee_id, localStamp(-1)]
+			[data.employees.maryBrown.employee_id, localStamp(-1)]
 		);
 
 		await query(
 			`INSERT INTO EmployeeClockIn (employee_id, clock_in, clock_out, pay_deduction)
 			 VALUES ($1, $2::timestamp, $3::timestamp, 40)`,
 			[
-				data.employees[0].employee_id,
+				data.employees.johnSmith.employee_id,
 				localStamp(-3, "09:30:00"),
 				localStamp(-3, "17:00:00"),
 			]
@@ -228,15 +228,20 @@ describe("ReportsController — employee payments", () => {
 		expect(lastPayload(res).error).toContain("grouping");
 	});
 
-	it("400s on an unknown sort key", async () => {
+	it("falls back to the default sort on an unknown sort key", async () => {
+		// Shared parseSort falls back to the default column for unknown
+		// keys (unlike the strict clock-in parser): 200 sorted by net desc.
 		const res = makeResponse();
 		await ReportsController.listEmployeePayments(
 			makeRequest({ ...RANGE, sort: "salary" }),
 			asResponse(res)
 		);
 
-		expect(res.status).toHaveBeenCalledWith(400);
-		expect(lastPayload(res).error).toContain("sort");
+		expect(res.status).toHaveBeenCalledWith(200);
+		const payload = lastPayload(res);
+		const nets = payload.data.map((row) => Number(row.net_payment));
+		const descending = [...nets].sort((a, b) => b - a);
+		expect(nets).toEqual(descending);
 	});
 
 	it("400s on a page size outside the whitelist", async () => {

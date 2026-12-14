@@ -2,6 +2,7 @@
 import { query, withTransaction, executorFromClient, type QueryExecutor } from "./database/connection.js";
 import { resolveSortColumn } from "../utils/sortColumns.js";
 import { Doctor, CreateDoctorDTO, Employee } from "../utils/types/employees.js";
+import { normalizeShiftTime } from "../utils/shiftTime.js";
 
 export interface DoctorListOptions {
 	offset?: number;
@@ -157,8 +158,8 @@ export default class DoctorModel {
 			dto.percentage_scope,
 			dto.need_clock_in,
 			dto.shift_type,
-			dto.shift_start_time,
-			dto.shift_end_time
+			normalizeShiftTime(dto.shift_start_time),
+			normalizeShiftTime(dto.shift_end_time)
 		];
 		const { rows: employeeRows } = await exec(
 			employeeQuery,
@@ -229,7 +230,11 @@ export default class DoctorModel {
 		Object.entries(dto).forEach(([key, value]) => {
 			if (employeeKeys.includes(key) && value !== undefined) {
 				employeeFields.push(`${key} = $${index}`);
-				employeeValues.push(value);
+				employeeValues.push(
+					key === "shift_start_time" || key === "shift_end_time"
+						? normalizeShiftTime(value as string | Date)
+						: value
+				);
 				index++;
 			}
 		});

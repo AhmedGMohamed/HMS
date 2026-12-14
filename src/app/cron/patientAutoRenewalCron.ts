@@ -9,8 +9,10 @@ export class PatientAutoRenewalCron {
 	private serviceRenewalJob: CronJob;
 	private drugAdministrationJob: CronJob;
 	private medicalSupplyAdministrationJob: CronJob;
+	private readonly nowProvider: () => Date;
 
-	constructor() {
+	constructor(nowProvider: () => Date = () => new Date()) {
+		this.nowProvider = nowProvider;
 		// Run service renewal every hour
 		this.serviceRenewalJob = new CronJob(
 			"0 * * * * *", // Every minute
@@ -53,7 +55,9 @@ export class PatientAutoRenewalCron {
 		this.medicalSupplyAdministrationJob.stop();
 	}
 
-	private async processServiceRenewals(): Promise<void> {
+	// Internal-public (test seam): entry points below are called by the
+	// cron jobs and directly by specs with an injected clock.
+	async processServiceRenewals(): Promise<void> {
 		try {
 			console.log("Processing service renewals...");
 
@@ -83,11 +87,11 @@ export class PatientAutoRenewalCron {
 				    END AS interval_period,
 				    CASE
 				        WHEN s.service_type = 'hourly' THEN 
-				            FLOOR(EXTRACT(EPOCH FROM ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo')::TIMESTAMP - COALESCE(aps.last_renewed, aps.start_date))) / 3600)
+				            FLOOR(EXTRACT(EPOCH FROM (($1::timestamptz AT TIME ZONE 'Africa/Cairo')::TIMESTAMP - COALESCE(aps.last_renewed, aps.start_date))) / 3600)
 				        WHEN s.service_type = 'daily' THEN 
 				            CASE 
-				                WHEN DATE(CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo') = DATE(COALESCE(aps.last_renewed, aps.start_date)) THEN 1
-				                ELSE ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo')::DATE - DATE(COALESCE(aps.last_renewed, aps.start_date)))::INTEGER
+				                WHEN DATE($1::timestamptz AT TIME ZONE 'Africa/Cairo') = DATE(COALESCE(aps.last_renewed, aps.start_date)) THEN 1
+				                ELSE (($1::timestamptz AT TIME ZONE 'Africa/Cairo')::DATE - DATE(COALESCE(aps.last_renewed, aps.start_date)))::INTEGER
 				            END
 				        ELSE 0
 				    END AS number_of_periods
@@ -104,15 +108,18 @@ export class PatientAutoRenewalCron {
 				    AND s.auto_renew = true
 				    AND s.service_type IN ('hourly', 'daily')
 				    AND (
-				        (s.service_type = 'hourly' AND FLOOR(EXTRACT(EPOCH FROM ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo')::TIMESTAMP - COALESCE(aps.last_renewed, aps.start_date))) / 3600) >= 1)
+				        (s.service_type = 'hourly' AND FLOOR(EXTRACT(EPOCH FROM (($1::timestamptz AT TIME ZONE 'Africa/Cairo')::TIMESTAMP - COALESCE(aps.last_renewed, aps.start_date))) / 3600) >= 1)
 				        OR 
 				        (s.service_type = 'daily' 
-				         AND EXTRACT(HOUR FROM (CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo')) >= 12
-				         AND COALESCE(aps.last_renewed, aps.start_date) < ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Cairo')::DATE + INTERVAL '12 hours')::TIMESTAMP)
+				         AND EXTRACT(HOUR FROM ($1::timestamptz AT TIME ZONE 'Africa/Cairo')) >= 12
+				         AND COALESCE(aps.last_renewed, aps.start_date) < (($1::timestamptz AT TIME ZONE 'Africa/Cairo')::DATE + INTERVAL '12 hours')::TIMESTAMP)
 				    );
             `;
 
-			const renewalServices = await query(renewalServicesSql);
+			// Injected clock drives every Cairo-time comparison in the SQL above.
+			const renewalServices = await query(renewalServicesSql, [
+				this.nowProvider()
+			]);
 
 			for (const service of renewalServices.rows) {
 				await this.renewService(service);
@@ -250,7 +257,7 @@ export class PatientAutoRenewalCron {
 			throw error;
 		}
 	}
-	private async processDrugAdministrations(): Promise<void> {
+	async processDrugAdministrations(): Promise<void> {
 		try {
 			console.log("Processing drug administrations...");
 
@@ -730,7 +737,7 @@ export class PatientAutoRenewalCron {
 	}
 
 	// Medical Supply Administration Methods
-	private async processMedicalSupplyAdministrations(): Promise<void> {
+	async processMedicalSupplyAdministrations(): Promise<void> {
 		try {
 			console.log("Processing medical supply administrations...");
 

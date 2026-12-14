@@ -60,7 +60,7 @@ describe("ReportsController — statistics", () => {
 			    SET admission_time = '2026-02-01 09:00:00',
 			        discharge_time = '2026-02-05 09:00:00'
 			  WHERE patient_history_id = $1`,
-			[data.patientHistories[0].patient_history_id]
+			[data.patientHistories.johnPatient.patient_history_id]
 		);
 		await query(`UPDATE Bill SET generated_at = '2026-02-02 10:00:00'`);
 	});

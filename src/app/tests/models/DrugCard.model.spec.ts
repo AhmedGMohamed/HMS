@@ -45,11 +45,11 @@ describe("DrugCardModel", () => {
 	describe("getDrugCardById", () => {
 		it("should return drug card by valid ID", async () => {
 			const result = await drugCardModel.getDrugCardById(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(result).not.toBeNull();
-			expect(result?.drug_id).toBe(insertedData.drugCards[0].drug_id);
+			expect(result?.drug_id).toBe(insertedData.drugCards.paracetamol.drug_id);
 		});
 
 		it("should return null for non-existent ID", async () => {
@@ -74,7 +74,7 @@ describe("DrugCardModel", () => {
 
 			const result = await drugCardModel.createDrugCard(
 				drugData,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.name).toBe(drugData.name);
@@ -92,7 +92,7 @@ describe("DrugCardModel", () => {
 
 			const result = await drugCardModel.createDrugCard(
 				drugData,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.name).toBe(drugData.name);
@@ -102,7 +102,7 @@ describe("DrugCardModel", () => {
 
 		it("should reject duplicate drug name", async () => {
 			const drugData = {
-				name: insertedData.drugCards[0].name,
+				name: insertedData.drugCards.paracetamol.name,
 				is_obligatory_continuous: false,
 				sale_quantity: 50,
 				unit_conversion: validUnitConversion
@@ -111,7 +111,7 @@ describe("DrugCardModel", () => {
 			await expectAsync(
 				drugCardModel.createDrugCard(
 					drugData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Drug name already exists");
 		});
@@ -131,7 +131,7 @@ describe("DrugCardModel", () => {
 			await expectAsync(
 				drugCardModel.createDrugCard(
 					drugData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Invalid unit conversion data");
 		});
@@ -140,7 +140,7 @@ describe("DrugCardModel", () => {
 	describe("updateDrugCard", () => {
 		it("should update drug card fields", async () => {
 			const updateData = {
-				drug_id: insertedData.drugCards[0].drug_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				name: "Updated Drug",
 				manufacturer: "Updated Manufacturer"
 			};
@@ -159,7 +159,7 @@ describe("DrugCardModel", () => {
 			};
 
 			const updateData = {
-				drug_id: insertedData.drugCards[0].drug_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				unit_conversion: newUnitConversion
 			};
 
@@ -181,8 +181,8 @@ describe("DrugCardModel", () => {
 
 		it("should reject duplicate name", async () => {
 			const updateData = {
-				drug_id: insertedData.drugCards[1].drug_id,
-				name: insertedData.drugCards[0].name
+				drug_id: insertedData.drugCards.insulin.drug_id,
+				name: insertedData.drugCards.paracetamol.name
 			};
 
 			await expectAsync(
@@ -201,7 +201,7 @@ describe("DrugCardModel", () => {
 					sale_quantity: 50,
 					unit_conversion: validUnitConversion
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await drugCardModel.deleteDrugCard(newDrug.drug_id);
@@ -215,7 +215,7 @@ describe("DrugCardModel", () => {
 		it("should reject deleting drug with shipments", async () => {
 			// Use a drug that has shipments from seed data
 			await expectAsync(
-				drugCardModel.deleteDrugCard(insertedData.drugCards[0].drug_id)
+				drugCardModel.deleteDrugCard(insertedData.drugCards.paracetamol.drug_id)
 			).toBeRejectedWithError(
 				"Cannot delete drug with existing shipments"
 			);
@@ -223,14 +223,14 @@ describe("DrugCardModel", () => {
 
 		it("should reject deleting drug with shipments without leaking a transaction", async () => {
 			await expectAsync(
-				drugCardModel.deleteDrugCard(insertedData.drugCards[0].drug_id)
+				drugCardModel.deleteDrugCard(insertedData.drugCards.paracetamol.drug_id)
 			).toBeRejectedWithError(
 				"Cannot delete drug with existing shipments"
 			);
 			expect(await idleInTransactionCount()).toBe(0);
 			expect(
 				await drugCardModel.getDrugCardById(
-					insertedData.drugCards[0].drug_id
+					insertedData.drugCards.paracetamol.drug_id
 				)
 			).not.toBeNull();
 		});
@@ -244,17 +244,17 @@ describe("DrugCardModel", () => {
 
 		it("should reject deleting drug associated with services", async () => {
 			// Assuming the seed data includes a drug associated with a service
-			const drugWithService = insertedData.drugCards.find((d) => {
-				insertedData.serviceDrugs.some((sd) => {
+			const drugWithService = insertedData.drugCards.all.find((d) => {
+				insertedData.serviceDrugs.all.some((sd) => {
 					if (
-						!insertedData.drugShipments.find((sd) => {
+						!insertedData.drugShipments.all.find((sd) => {
 							sd.drug_id === d.drug_id;
 						})
 					) {
 						return sd.drug_id === d.drug_id;
 					}
 				});
-				insertedData.drugShipments.some(
+				insertedData.drugShipments.all.some(
 					(ds) => ds.drug_id === d.drug_id
 				);
 			});
@@ -271,7 +271,7 @@ describe("DrugCardModel", () => {
 
 	describe("searchDrugs", () => {
 		it("should return matching drugs", async () => {
-			const searchTerm = insertedData.drugCards[0].name.substring(0, 3);
+			const searchTerm = insertedData.drugCards.paracetamol.name.substring(0, 3);
 
 			const results = await drugCardModel.searchDrugs(searchTerm);
 
@@ -283,7 +283,7 @@ describe("DrugCardModel", () => {
 		});
 
 		it("should handle case-insensitive search", async () => {
-			const searchTerm = insertedData.drugCards[0].name.toUpperCase();
+			const searchTerm = insertedData.drugCards.paracetamol.name.toUpperCase();
 
 			const results = await drugCardModel.searchDrugs(searchTerm);
 
@@ -301,7 +301,7 @@ describe("DrugCardModel", () => {
 
 	describe("getDrugSuggestions", () => {
 		it("should return suggestions starting with prefix", async () => {
-			const prefix = insertedData.drugCards[0].name.substring(0, 2);
+			const prefix = insertedData.drugCards.paracetamol.name.substring(0, 2);
 
 			const results = await drugCardModel.getDrugSuggestions(prefix);
 

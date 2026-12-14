@@ -40,8 +40,10 @@ describe("DrugCardController", () => {
 
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
-			expect(Array.isArray(response)).toBeTrue();
-			expect(response.length).toBeGreaterThan(0);
+			// Paginated envelope {data,total,page,pageSize}, not a bare array.
+			expect(Array.isArray(response.data)).toBeTrue();
+			expect(response.data.length).toBeGreaterThan(0);
+			expect(response.total).toBe(insertedData.drugCards.all.length);
 		});
 	});
 
@@ -49,7 +51,7 @@ describe("DrugCardController", () => {
 		it("should return drug card by valid ID", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				}
 			};
 
@@ -57,7 +59,7 @@ describe("DrugCardController", () => {
 
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
-			expect(response.drug_id).toBe(insertedData.drugCards[0].drug_id);
+			expect(response.drug_id).toBe(insertedData.drugCards.paracetamol.drug_id);
 		});
 
 		it("should return 404 for non-existent drug", async () => {
@@ -91,7 +93,7 @@ describe("DrugCardController", () => {
 					unit_conversion: validUnitConversion
 				},
 				user: {
-					userId: insertedData.users.find(
+					userId: insertedData.users.all.find(
 						(user) => user.username === "admin"
 					)!.user_id
 				}
@@ -112,7 +114,7 @@ describe("DrugCardController", () => {
 					// Missing required fields
 				},
 				user: {
-					userId: insertedData.users.find(
+					userId: insertedData.users.all.find(
 						(user) => user.username === "admin"
 					)!.user_id
 				}
@@ -135,7 +137,7 @@ describe("DrugCardController", () => {
 					}
 				},
 				user: {
-					userId: insertedData.users.find(
+					userId: insertedData.users.all.find(
 						(user) => user.username === "admin"
 					)!.user_id
 				}
@@ -157,7 +159,7 @@ describe("DrugCardController", () => {
 					unit_conversion: validUnitConversion
 				},
 				user: {
-					userId: insertedData.users.find(
+					userId: insertedData.users.all.find(
 						(user) => user.username === "admin"
 					)!.user_id
 				}
@@ -176,7 +178,7 @@ describe("DrugCardController", () => {
 		it("should update drug card with valid data", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				},
 				body: {
 					name: "Updated Drug",
@@ -194,7 +196,7 @@ describe("DrugCardController", () => {
 		it("should reject invalid numeric updates", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				},
 				body: {
 					sale_quantity: -1
@@ -209,7 +211,7 @@ describe("DrugCardController", () => {
 		it("should reject invalid unit conversion update", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				},
 				body: {
 					unit_conversion: {
@@ -238,7 +240,7 @@ describe("DrugCardController", () => {
 						unit_conversion: validUnitConversion
 					},
 					user: {
-						userId: insertedData.users.find(
+						userId: insertedData.users.all.find(
 							(user) => user.username === "admin"
 						)!.user_id
 					}
@@ -265,7 +267,7 @@ describe("DrugCardController", () => {
 		it("should handle deletion constraints", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugCards[0].drug_id.toString()
+					id: insertedData.drugCards.paracetamol.drug_id.toString()
 				}
 			};
 

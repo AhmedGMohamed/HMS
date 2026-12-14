@@ -45,7 +45,7 @@ describe("DrugTransactionController", () => {
 		it("should return transaction by valid ID", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.drugTransactions[0].transaction_id.toString()
+					id: insertedData.drugTransactions.paracetamolPatient.transaction_id.toString()
 				}
 			};
 
@@ -57,7 +57,7 @@ describe("DrugTransactionController", () => {
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(response.transaction_id).toBe(
-				insertedData.drugTransactions[0].transaction_id
+				insertedData.drugTransactions.paracetamolPatient.transaction_id
 			);
 		});
 
@@ -81,13 +81,13 @@ describe("DrugTransactionController", () => {
 		it("should create valid transaction", async () => {
 			mockRequest = {
 				body: {
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					transaction_type: "outside",
 					quantity: 1,
 					price: 150.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -124,13 +124,13 @@ describe("DrugTransactionController", () => {
 		it("should reject invalid numeric values", async () => {
 			mockRequest = {
 				body: {
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					transaction_type: "outside",
 					quantity: -1, // Invalid negative quantity
 					price: 150.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -145,13 +145,13 @@ describe("DrugTransactionController", () => {
 		it("should reject invalid transaction type", async () => {
 			mockRequest = {
 				body: {
-					shipment_id: insertedData.drugShipments[0].shipment_id,
+					shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 					transaction_type: "invalid",
 					quantity: 1,
 					price: 150.0
 				},
 				user: {
-					userId: insertedData.users[0].user_id
+					userId: insertedData.users.admin.user_id
 				}
 			};
 
@@ -239,7 +239,7 @@ describe("DrugTransactionController", () => {
 		it("should return summary for filtered transactions", async () => {
 			mockRequest = {
 				query: {
-					drugId: insertedData.drugCards[0].drug_id.toString(),
+					drugId: insertedData.drugCards.paracetamol.drug_id.toString(),
 					transactionType: "outside"
 				}
 			};

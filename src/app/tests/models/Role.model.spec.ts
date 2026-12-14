@@ -32,16 +32,18 @@ describe("RoleModel", () => {
 		it("should create a role with permissions", async () => {
 			const roleData = {
 				name: "Test Role",
-				permissions: [insertedData.permissions[0].permission_id]
+				permissions: [insertedData.permissions.byName.view_dashboard.permission_id]
 			};
 
 			const result = await roleModel.createRole(roleData);
 
 			expect(result.name).toBe(roleData.name);
 			expect(result.permissions.length).toBe(1);
-			expect(result.permissions[0].permission_id).toBe(
-				insertedData.permissions[0].permission_id
-			);
+			expect(
+				result.permissions.map((p) => p.permission_id)
+			).toEqual([
+				insertedData.permissions.byName.view_dashboard.permission_id,
+			]);
 		});
 
 		it("should reject duplicate role name", async () => {
@@ -70,7 +72,7 @@ describe("RoleModel", () => {
 	describe("updateRole", () => {
 		it("should update role name", async () => {
 			const updateData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				name: "Updated Role"
 			};
 
@@ -81,9 +83,9 @@ describe("RoleModel", () => {
 
 		it("should add permissions to role", async () => {
 			const updateData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permissions: {
-					add: [insertedData.permissions[0].permission_id]
+					add: [insertedData.permissions.byName.view_dashboard.permission_id]
 				}
 			};
 
@@ -91,7 +93,7 @@ describe("RoleModel", () => {
 
 			expect(result.permissions).toContain(
 				jasmine.objectContaining({
-					permission_id: insertedData.permissions[0].permission_id
+					permission_id: insertedData.permissions.byName.view_dashboard.permission_id
 				})
 			);
 		});
@@ -99,17 +101,17 @@ describe("RoleModel", () => {
 		it("should remove permissions from role", async () => {
 			// First add a permission
 			await roleModel.updateRole({
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permissions: {
-					add: [insertedData.permissions[0].permission_id]
+					add: [insertedData.permissions.byName.view_dashboard.permission_id]
 				}
 			});
 
 			// Then remove it
 			const updateData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permissions: {
-					remove: [insertedData.permissions[0].permission_id]
+					remove: [insertedData.permissions.byName.view_dashboard.permission_id]
 				}
 			};
 
@@ -117,7 +119,7 @@ describe("RoleModel", () => {
 
 			expect(result.permissions).not.toContain(
 				jasmine.objectContaining({
-					permission_id: insertedData.permissions[0].permission_id
+					permission_id: insertedData.permissions.byName.view_dashboard.permission_id
 				})
 			);
 		});
@@ -135,7 +137,7 @@ describe("RoleModel", () => {
 
 		it("should reject duplicate role name", async () => {
 			const updateData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				name: "Admin" // Existing name from seed data
 			};
 
@@ -147,7 +149,7 @@ describe("RoleModel", () => {
 		it("should reject renaming a privileged role", async () => {
 			await expectAsync(
 				roleModel.updateRole({
-					role_id: insertedData.roles[0].role_id,
+					role_id: insertedData.roles.admin.role_id,
 					name: "Super Admin"
 				})
 			).toBeRejectedWithError(
@@ -156,13 +158,13 @@ describe("RoleModel", () => {
 		});
 
 		it("should reject any change to the system role", async () => {
-			const systemRole = insertedData.roles.find((r) => r.is_system)!;
+			const systemRole = insertedData.roles.all.find((r) => r.is_system)!;
 
 			await expectAsync(
 				roleModel.updateRole({
 					role_id: systemRole.role_id,
 					permissions: {
-						add: [insertedData.permissions[0].permission_id]
+						add: [insertedData.permissions.byName.view_dashboard.permission_id]
 					}
 				})
 			).toBeRejectedWithError("System role cannot be modified");
@@ -172,9 +174,9 @@ describe("RoleModel", () => {
 			// Admin is protected by name only for rename/delete — its
 			// permission set stays editable.
 			const result = await roleModel.updateRole({
-				role_id: insertedData.roles[0].role_id,
+				role_id: insertedData.roles.admin.role_id,
 				permissions: {
-					add: [insertedData.permissions[2].permission_id]
+					add: [insertedData.permissions.byName.view_patients.permission_id]
 				}
 			});
 
@@ -182,14 +184,14 @@ describe("RoleModel", () => {
 				result.permissions.some(
 					(p) =>
 						p.permission_id ===
-						insertedData.permissions[2].permission_id
+						insertedData.permissions.byName.view_patients.permission_id
 				)
 			).toBeTrue();
 		});
 
 		it("should allow renaming a normal role to a new name", async () => {
 			const result = await roleModel.updateRole({
-				role_id: insertedData.roles[2].role_id,
+				role_id: insertedData.roles.limitedUser.role_id,
 				name: "Restricted User"
 			});
 
@@ -214,7 +216,7 @@ describe("RoleModel", () => {
 		it("should reject deleting role assigned to users", async () => {
 			// `User` is non-privileged but has an account assigned.
 			await expectAsync(
-				roleModel.deleteRole(insertedData.roles[1].role_id)
+				roleModel.deleteRole(insertedData.roles.user.role_id)
 			).toBeRejectedWithError(
 				"Cannot delete role: role is assigned to users"
 			);
@@ -224,14 +226,14 @@ describe("RoleModel", () => {
 			// `Admin` is a code contract for `isPrivilegedRole`; deleting or
 			// renaming it would silently break every authorization gate.
 			await expectAsync(
-				roleModel.deleteRole(insertedData.roles[0].role_id)
+				roleModel.deleteRole(insertedData.roles.admin.role_id)
 			).toBeRejectedWithError(
 				"This role is referenced by the system and cannot be renamed or deleted"
 			);
 		});
 
 		it("should reject deleting the system role", async () => {
-			const systemRole = insertedData.roles.find((r) => r.is_system)!;
+			const systemRole = insertedData.roles.all.find((r) => r.is_system)!;
 
 			await expectAsync(
 				roleModel.deleteRole(systemRole.role_id)
@@ -248,7 +250,7 @@ describe("RoleModel", () => {
 	describe("getRoleById", () => {
 		it("should return role with permissions", async () => {
 			const role = await roleModel.getRoleById(
-				insertedData.roles[0].role_id
+				insertedData.roles.admin.role_id
 			);
 
 			expect(role).not.toBeNull();
@@ -267,7 +269,7 @@ describe("RoleModel", () => {
 			const roles = await roleModel.getAllRoles();
 
 			expect(roles.length).toBeGreaterThan(0);
-			expect(Array.isArray(roles[0].permissions)).toBeTrue();
+			expect(roles.every((role) => Array.isArray(role.permissions))).toBeTrue();
 		});
 
 		it("should handle roles with no permissions", async () => {
@@ -322,11 +324,11 @@ describe("RoleModel", () => {
 
 	describe("assignPermissionsToRole", () => {
 		it("should assign new permissions to role", async () => {
-			const limitedUserRoleId = insertedData.roles.find(
+			const limitedUserRoleId = insertedData.roles.all.find(
 				(r) => r.name === "Limited User"
 			)!.role_id; // Limited user role
 			const limitedUserPermissionIds = [
-				insertedData.permissions.find(
+				insertedData.permissions.all.find(
 					(p) => p.feature_name === "view_only"
 				)!.permission_id
 			];
@@ -345,11 +347,11 @@ describe("RoleModel", () => {
 
 		it("should handle duplicate permission assignments", async () => {
 			// First assignment
-			const limitedUserRoleId = insertedData.roles.find(
+			const limitedUserRoleId = insertedData.roles.all.find(
 				(r) => r.name === "Limited User"
 			)!.role_id; // Limited user role
 			const limitedUserPermissionIds = [
-				insertedData.permissions.find(
+				insertedData.permissions.all.find(
 					(p) => p.feature_name === "view_only"
 				)!.permission_id
 			];
@@ -383,7 +385,7 @@ describe("RoleModel", () => {
 
 		it("should reject invalid permission IDs", async () => {
 			const assignData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permission_ids: [999]
 			};
 
@@ -396,9 +398,9 @@ describe("RoleModel", () => {
 	describe("removePermissionsFromRole", () => {
 		it("should remove permissions from role", async () => {
 			const removeData = {
-				role_id: insertedData.roles.find((r) => r.name === "Admin")!
+				role_id: insertedData.roles.all.find((r) => r.name === "Admin")!
 					.role_id, // Admin role
-				permission_ids: [insertedData.permissions[0].permission_id]
+				permission_ids: [insertedData.permissions.byName.view_dashboard.permission_id]
 			};
 
 			await roleModel.removePermissionsFromRole(removeData);
@@ -406,15 +408,15 @@ describe("RoleModel", () => {
 			// Verify permission was removed
 			const hasPermission = await roleModel.checkPermission(
 				removeData.role_id,
-				insertedData.permissions[0].feature_name
+				insertedData.permissions.byName.view_dashboard.feature_name
 			);
 			expect(hasPermission).toBeFalse();
 		});
 
 		it("should handle removing non-assigned permissions", async () => {
 			const removeData = {
-				role_id: insertedData.roles.find((r) => r.name === "User")!.role_id, // Regular user role
-				permission_ids: [insertedData.permissions.find((p) => p.feature_name === "view_only")!.permission_id]
+				role_id: insertedData.roles.all.find((r) => r.name === "User")!.role_id, // Regular user role
+				permission_ids: [insertedData.permissions.all.find((p) => p.feature_name === "view_only")!.permission_id]
 			};
 
 			// Should not throw error
@@ -438,10 +440,10 @@ describe("RoleModel", () => {
 	describe("syncRolePermissions", () => {
 		it("should sync new permissions to role", async () => {
 			const syncData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permission_ids: [
-					insertedData.permissions[0].permission_id,
-					insertedData.permissions[1].permission_id
+					insertedData.permissions.byName.view_dashboard.permission_id,
+					insertedData.permissions.byName.manage_patients.permission_id
 				]
 			};
 
@@ -458,28 +460,28 @@ describe("RoleModel", () => {
 		it("should remove existing permissions not in sync list", async () => {
 			// First sync with multiple permissions
 			await roleModel.syncRolePermissions({
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permission_ids: [
-					insertedData.permissions[0].permission_id,
-					insertedData.permissions[1].permission_id
+					insertedData.permissions.byName.view_dashboard.permission_id,
+					insertedData.permissions.byName.manage_patients.permission_id
 				]
 			});
 
 			// Then sync with fewer permissions
 			const result = await roleModel.syncRolePermissions({
-				role_id: insertedData.roles[1].role_id,
-				permission_ids: [insertedData.permissions[0].permission_id]
+				role_id: insertedData.roles.user.role_id,
+				permission_ids: [insertedData.permissions.byName.view_dashboard.permission_id]
 			});
 
 			expect(result.length).toBe(1);
 			expect(result[0].permission_id).toBe(
-				insertedData.permissions[0].permission_id
+				insertedData.permissions.byName.view_dashboard.permission_id
 			);
 		});
 
 		it("should handle empty permission list", async () => {
 			const result = await roleModel.syncRolePermissions({
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permission_ids: []
 			});
 
@@ -499,7 +501,7 @@ describe("RoleModel", () => {
 
 		it("should reject invalid permission IDs", async () => {
 			const syncData = {
-				role_id: insertedData.roles[1].role_id,
+				role_id: insertedData.roles.user.role_id,
 				permission_ids: [999]
 			};
 
@@ -512,8 +514,8 @@ describe("RoleModel", () => {
 	describe("checkPermission", () => {
 		it("should return true for assigned permission", async () => {
 			const result = await roleModel.checkPermission(
-				insertedData.roles.find((r) => r.name === "Admin")!.role_id,
-				insertedData.permissions[0].feature_name
+				insertedData.roles.all.find((r) => r.name === "Admin")!.role_id,
+				insertedData.permissions.byName.view_dashboard.feature_name
 			);
 
 			expect(result).toBeTrue();
@@ -521,8 +523,8 @@ describe("RoleModel", () => {
 
 		it("should return false for unassigned permission", async () => {
 			const result = await roleModel.checkPermission(
-				insertedData.roles.find((r) => r.name === "Limited User")!.role_id, // Limited role
-				insertedData.permissions[0].feature_name
+				insertedData.roles.all.find((r) => r.name === "Limited User")!.role_id, // Limited role
+				insertedData.permissions.byName.view_dashboard.feature_name
 			);
 
 			expect(result).toBeFalse();
@@ -532,10 +534,10 @@ describe("RoleModel", () => {
 	describe("checkPermissions", () => {
 		it("should return true when role has all permissions", async () => {
 			const result = await roleModel.checkPermissions(
-				insertedData.roles.find((r) => r.name === "Admin")!.role_id,
+				insertedData.roles.all.find((r) => r.name === "Admin")!.role_id,
 				[
-					insertedData.permissions[0].feature_name,
-					insertedData.permissions[1].feature_name
+					insertedData.permissions.byName.view_dashboard.feature_name,
+					insertedData.permissions.byName.manage_patients.feature_name
 				]
 			);
 
@@ -544,10 +546,10 @@ describe("RoleModel", () => {
 
 		it("should return false when role lacks some permissions", async () => {
 			const result = await roleModel.checkPermissions(
-				insertedData.roles.find((r) => r.name === "Limited User")!.role_id,
+				insertedData.roles.all.find((r) => r.name === "Limited User")!.role_id,
 				[
-					insertedData.permissions[0].feature_name,
-					insertedData.permissions[1].feature_name
+					insertedData.permissions.byName.view_dashboard.feature_name,
+					insertedData.permissions.byName.manage_patients.feature_name
 				]
 			);
 
@@ -556,7 +558,7 @@ describe("RoleModel", () => {
 
 		it("should return true for empty permission list", async () => {
 			const result = await roleModel.checkPermissions(
-				insertedData.roles.find((r) => r.name === "Limited User")!.role_id,
+				insertedData.roles.all.find((r) => r.name === "Limited User")!.role_id,
 				[]
 			);
 

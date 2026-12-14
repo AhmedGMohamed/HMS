@@ -151,7 +151,7 @@ describe("EmployeeClockInController", () => {
 
 		it("should filter missing clock-outs with today", async () => {
 			await dbHelper.clearEmployeeClockIns();
-			const employeeId = insertedData.employees[0].employee_id;
+			const employeeId = insertedData.employees.johnSmith.employee_id;
 			await insertClockIn(
 				employeeId,
 				"date_trunc('day', now()) - interval '3 days' + interval '9 hours'",
@@ -185,7 +185,7 @@ describe("EmployeeClockInController", () => {
 		it("should return the aggregate figures", async () => {
 			await dbHelper.clearEmployeeClockIns();
 			await insertClockIn(
-				insertedData.employees[0].employee_id,
+				insertedData.employees.johnSmith.employee_id,
 				"now() - interval '13 hours'",
 				null
 			);
@@ -202,7 +202,7 @@ describe("EmployeeClockInController", () => {
 			expect(Array.isArray(body.openEmployeeIds)).toBeTrue();
 			expect(Array.isArray(body.duplicateEmployeeIds)).toBeTrue();
 			expect(body.openEmployeeIds).toEqual([
-				insertedData.employees[0].employee_id
+				insertedData.employees.johnSmith.employee_id
 			]);
 		});
 

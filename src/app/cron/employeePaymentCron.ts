@@ -9,7 +9,11 @@ import {
 import { query, withTransaction, executorFromClient, type QueryExecutor } from "../models/database/connection.js";
 import DoctorModel from "../models/Doctor.model.js";
 
-// Initialize cron jobs for employee payments
+// Initialize cron jobs for employee payments.
+//
+// Construction must NOT start timers: importing this module (e.g. from
+// tests) is side-effect free. index.ts calls start() explicitly after
+// DB bootstrap, preserving the previous boot behaviour.
 class EmployeePaymentCron {
 	private dailyPaymentJob: CronJob;
 	private perPatientDismissalJob: CronJob;
@@ -21,7 +25,7 @@ class EmployeePaymentCron {
 			"0 0 8 * * *",
 			this.processDailyPayments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 
@@ -30,7 +34,7 @@ class EmployeePaymentCron {
 			"0 0 * * * *",
 			this.processPerPatientDismissalPayments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 
@@ -39,7 +43,7 @@ class EmployeePaymentCron {
 			"0 0 * * * *",
 			this.createDailyAssignments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 	}
@@ -834,8 +838,20 @@ class EmployeePaymentCron {
 				}
 			}
 
+			// extra_amount arrives from PG DECIMAL as a string ("0.00" is
+			// truthy), so coerce first. Both fields get the same finite
+			// rule (Number(...) + Number.isFinite): use extra_amount only
+			// when finite and > 0, otherwise fall back to the coerced
+			// per_patient_pay (non-finite becomes 0, negative passes
+			// through as the resolved rate).
+			const coercedExtraAmount = Number(staff.extra_amount);
+			const coercedPerPatientPay = Number(staff.per_patient_pay);
 			const percentageRate =
-				staff.extra_amount || staff.per_patient_pay || 0;
+				Number.isFinite(coercedExtraAmount) && coercedExtraAmount > 0
+					? coercedExtraAmount
+					: Number.isFinite(coercedPerPatientPay)
+						? coercedPerPatientPay
+						: 0;
 
 			let baseAmount = parseFloat(paid_amount);
 
@@ -891,23 +907,34 @@ class EmployeePaymentCron {
 					payment,
 					associations
 				, exec);
-
-				// Mark this staff assignment as payment processed
-				await exec(
-					`UPDATE DailyStaffAssignment 
-                	 SET payment_processed = TRUE 
-                	 WHERE employee_id = $1
-					 AND patient_id = $2,
-					 AND work_date >= $3::date
-					 AND work_date <= $4::date`,
-					[
-						staff.employee_id,
-						patient_id,
-						admissionDate,
-						dischargeDate
-					]
+			} else {
+				// Resolved rate/payment is not positive (e.g. negative
+				// per_patient_pay): skip the payment insert but still
+				// fall through to mark-processed below — otherwise the
+				// hourly pass would reprocess this assignment forever.
+				console.log(
+					`Skipping dismissal commission for employee ${staff.employee_id}: resolved rate ${percentageRate} produced no positive payment — marking processed without payment`
 				);
 			}
+
+			// Mark this staff assignment as payment processed. Runs on
+			// both paths (paid or skipped above): the staff query
+			// filters payment_processed = FALSE, so a skipped
+			// non-positive commission is never reprocessed hourly.
+			await exec(
+				`UPDATE DailyStaffAssignment 
+                	 SET payment_processed = TRUE 
+                	 WHERE employee_id = $1
+					 AND patient_id = $2
+					 AND work_date >= $3::date
+					 AND work_date <= $4::date`,
+				[
+					staff.employee_id,
+					patient_id,
+					admissionDate,
+					dischargeDate
+				]
+			);
 		}
 	}
 

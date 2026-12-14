@@ -7,18 +7,24 @@ import {
 
 
 
+// Shared warehouse stats aggregate for getAllWarehouses/getWarehouseById.
+// Each metric is a scalar subselect over ONE domain so the drug SUM is
+// never multiplied by the medical-supply join fan-out (and vice versa).
+// Counts are per-domain (COUNT(DISTINCT ...) preserved for drug ids).
+const warehouseStatsColumns = `
+                    COALESCE((SELECT COUNT(*) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_shipments,
+                    COALESCE((SELECT COUNT(DISTINCT drug_id) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_drugs,
+                    COALESCE((SELECT SUM(quantity * buy_price) FROM DrugShipment ds WHERE ds.warehouse_id = w.warehouse_id), 0) as total_stock_value,
+                    COALESCE((SELECT COUNT(*) FROM MedicalSupplyShipment mss WHERE mss.warehouse_id = w.warehouse_id), 0) as total_medical_supply_shipments`;
+
 export class WarehouseModel {
 	async getAllWarehouses(): Promise<WarehouseWithStats[]> {
 		try {
 			const sql = `
                 SELECT 
                     w.*,
-                    COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
-                    COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value
+                    ${warehouseStatsColumns}
                 FROM Warehouse w
-                LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
-                GROUP BY w.warehouse_id, w.name, w.location
                 ORDER BY w.name;
             `;
 			const result = await query(sql);
@@ -35,13 +41,9 @@ export class WarehouseModel {
 			const sql = `
                 SELECT 
                     w.*,
-                    COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
-                    COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value
+                    ${warehouseStatsColumns}
                 FROM Warehouse w
-                LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
-                WHERE w.warehouse_id = $1
-                GROUP BY w.warehouse_id, w.name, w.location;
+                WHERE w.warehouse_id = $1;
             `;
 			const result = await query(sql, [warehouseId]);
 			return result.rows[0] || null;
@@ -120,6 +122,21 @@ export class WarehouseModel {
 				);
 			}
 
+			// Mirror check for medical supplies: a warehouse holding
+			// only supply shipments gets the same friendly guard
+			// (controller maps this message to 400) instead of an FK
+			// violation 500.
+			const supplyShipmentCheck = await query(
+				"SELECT COUNT(*) as count FROM MedicalSupplyShipment WHERE warehouse_id = $1",
+				[warehouseId]
+			);
+
+			if (parseInt(supplyShipmentCheck.rows[0].count) > 0) {
+				throw new Error(
+					"Cannot delete warehouse that contains shipments"
+				);
+			}
+
 			const sql =
 				"DELETE FROM Warehouse WHERE warehouse_id = $1 RETURNING *;";
 			const result = await query(sql, [warehouseId]);
@@ -143,8 +160,8 @@ export class WarehouseModel {
                     ds.received_date,
                     dc.unit_conversion,
                     CASE 
-                        WHEN ds.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
                         WHEN ds.expiry_date <= CURRENT_DATE THEN 'expired'
+                        WHEN ds.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
                         ELSE 'ok'
                     END as expiry_status
                 FROM DrugShipment ds
@@ -179,6 +196,55 @@ export class WarehouseModel {
 		} catch (error) {
 			throw error;
 		}
+	}
+
+	// Medical-supply counterparts of the drug inventory/shipments reads
+	// above: deliberately separate result sets (no mixed rows), with the
+	// same expired-before-warning expiry classification.
+	async getWarehouseMedicalSupplyInventory(
+		warehouseId: number
+	): Promise<Record<string, unknown>[]> {
+		const sql = `
+                SELECT 
+                    mss.shipment_id,
+                    ms.supply_id,
+                    ms.name as supply_name,
+                    ms.manufacturer,
+                    mss.quantity,
+                    mss.buy_price,
+                    mss.expiry_date,
+                    mss.received_date,
+                    CASE 
+                        WHEN mss.expiry_date <= CURRENT_DATE THEN 'expired'
+                        WHEN mss.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
+                        ELSE 'ok'
+                    END as expiry_status
+                FROM MedicalSupplyShipment mss
+                JOIN MedicalSupply ms ON mss.supply_id = ms.supply_id
+                WHERE mss.warehouse_id = $1 AND mss.quantity > 0
+                ORDER BY mss.expiry_date ASC, ms.name;
+            `;
+		const result = await query(sql, [warehouseId]);
+		return result.rows;
+	}
+
+	async getWarehouseMedicalSupplyShipments(
+		warehouseId: number
+	): Promise<Record<string, unknown>[]> {
+		const sql = `
+                SELECT 
+                    mss.*,
+                    ms.name as supply_name,
+                    ms.manufacturer,
+                    u.username as created_by_username
+                FROM MedicalSupplyShipment mss
+                JOIN MedicalSupply ms ON mss.supply_id = ms.supply_id
+                LEFT JOIN "User" u ON mss.created_by_user_id = u.user_id
+                WHERE mss.warehouse_id = $1
+                ORDER BY mss.received_date DESC;
+            `;
+		const result = await query(sql, [warehouseId]);
+		return result.rows;
 	}
 }
 

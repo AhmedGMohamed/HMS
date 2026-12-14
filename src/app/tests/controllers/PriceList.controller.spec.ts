@@ -92,7 +92,7 @@ describe("PriceListController", () => {
 		it("should return price list by valid ID", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.priceLists[0].pricelist_id.toString()
+					id: insertedData.priceLists.standard.pricelist_id.toString()
 				}
 			};
 
@@ -104,7 +104,7 @@ describe("PriceListController", () => {
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(response.pricelist_id).toBe(
-				insertedData.priceLists[0].pricelist_id
+				insertedData.priceLists.standard.pricelist_id
 			);
 		});
 
@@ -152,7 +152,7 @@ describe("PriceListController", () => {
 		it("should update existing price list", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.priceLists[0].pricelist_id.toString()
+					id: insertedData.priceLists.standard.pricelist_id.toString()
 				},
 				body: {
 					name: "Updated Price List"
@@ -190,7 +190,7 @@ describe("PriceListController", () => {
 
 	describe("deletePriceList", () => {
 		it("should delete non-default price list", async () => {
-			const nonDefaultPriceListId = insertedData.priceLists.find(
+			const nonDefaultPriceListId = insertedData.priceLists.all.find(
 				(pl) => !pl.is_default
 			)!.pricelist_id.toString();
 			mockRequest = {
@@ -208,7 +208,7 @@ describe("PriceListController", () => {
 		});
 
 		it("should not delete default price list", async () => {
-			const defaultPriceListId = insertedData.priceLists.find(
+			const defaultPriceListId = insertedData.priceLists.all.find(
 				(pl) => pl.is_default
 			)!.pricelist_id.toString();
 			mockRequest = {
@@ -246,7 +246,7 @@ describe("PriceListController", () => {
 
 	describe("getDefaultPriceList", () => {
 		it("should return default price list", async () => {
-			const defaultPriceList = insertedData.priceLists.find(
+			const defaultPriceList = insertedData.priceLists.all.find(
 				(pl) => pl.is_default
 			)
 			mockRequest = {};

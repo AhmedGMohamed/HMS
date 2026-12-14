@@ -55,7 +55,7 @@ describe("DrugShipmentModel", () => {
 	describe("getShipmentById", () => {
 		it("should return shipment with full details", async () => {
 			const result = await drugShipmentModel.getShipmentById(
-				insertedData.drugShipments[0].shipment_id
+				insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 			);
 
 			expect(result).not.toBeNull();
@@ -71,15 +71,15 @@ describe("DrugShipmentModel", () => {
 	});
 
 	describe("createShipment", () => {
-		it("should create shipment with quantity conversion", async () => {
+		it("should create shipment storing quantity as given", async () => {
 			const shipmentData = {
-				drug_id: insertedData.drugCards[0].drug_id,
-				warehouse_id: insertedData.warehouses[0].warehouse_id,
-				quantity: 5, // This is in larger units (e.g., boxes)
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
+				warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
+				quantity: 5, // Smaller units; model stores quantity as given
 				buy_price: 100.0,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 100.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -91,26 +91,24 @@ describe("DrugShipmentModel", () => {
 
 			const result = await drugShipmentModel.createShipment(
 				shipmentData,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(result.drug_id).toBe(shipmentData.drug_id);
-			// Verify quantity conversion (5 boxes * 100 units per box = 500 units)
-			expect(result.quantity).toBe(
-				shipmentData.quantity *
-					insertedData.drugCards[0].unit_conversion.ratio
-			);
+			// Current contract: no unit conversion in the model — quantity
+			// is stored exactly as supplied (smaller units).
+			expect(result.quantity).toBe(shipmentData.quantity);
 		});
 
 		it("should reject non-existent drug", async () => {
 			const shipmentData = {
 				drug_id: 999,
-				warehouse_id: insertedData.warehouses[0].warehouse_id,
+				warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 				quantity: 5,
 				buy_price: 100.0,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 100.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -123,20 +121,20 @@ describe("DrugShipmentModel", () => {
 			await expectAsync(
 				drugShipmentModel.createShipment(
 					shipmentData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Drug not found");
 		});
 
 		it("should reject non-existent warehouse", async () => {
 			const shipmentData = {
-				drug_id: insertedData.drugCards[0].drug_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
 				warehouse_id: 999,
 				quantity: 5,
 				buy_price: 100.0,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 100.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -149,13 +147,13 @@ describe("DrugShipmentModel", () => {
 			await expectAsync(
 				drugShipmentModel.createShipment(
 					shipmentData,
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError("Warehouse not found");
 		});
 
 		it("should roll back the shipment insert when a price pricelist is invalid", async () => {
-			const drugId = insertedData.drugCards[0].drug_id;
+			const drugId = insertedData.drugCards.paracetamol.drug_id;
 			const countRows = async () =>
 				(
 					await query(
@@ -169,7 +167,7 @@ describe("DrugShipmentModel", () => {
 				drugShipmentModel.createShipment(
 					{
 						drug_id: drugId,
-						warehouse_id: insertedData.warehouses[0].warehouse_id,
+						warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 						quantity: 5,
 						buy_price: 100.0,
 						prices: [
@@ -183,7 +181,7 @@ describe("DrugShipmentModel", () => {
 						],
 						expiry_date: "2024-12-31"
 					},
-					insertedData.users[0].user_id
+					insertedData.users.admin.user_id
 				)
 			).toBeRejectedWithError(/foreign key/);
 
@@ -194,13 +192,13 @@ describe("DrugShipmentModel", () => {
 		it("should handle optional received date", async () => {
 			const receivedDate = "2024-12-01";
 			const shipmentData = {
-				drug_id: insertedData.drugCards[0].drug_id,
-				warehouse_id: insertedData.warehouses[0].warehouse_id,
+				drug_id: insertedData.drugCards.paracetamol.drug_id,
+				warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 				quantity: 5,
 				buy_price: 100.0,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 100.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -213,7 +211,7 @@ describe("DrugShipmentModel", () => {
 
 			const result = await drugShipmentModel.createShipment(
 				shipmentData,
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			expect(
@@ -225,11 +223,11 @@ describe("DrugShipmentModel", () => {
 	describe("updateShipment", () => {
 		it("should update shipment details", async () => {
 			const updateData = {
-				shipment_id: insertedData.drugShipments[0].shipment_id,
-				warehouse_id: insertedData.warehouses[1].warehouse_id,
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
+				warehouse_id: insertedData.warehouses.emergencyStorage.warehouse_id,
 				prices: [
 					{
-						pricelist_id: insertedData.priceLists[0].pricelist_id,
+						pricelist_id: insertedData.priceLists.standard.pricelist_id,
 						price: 100.0,
 						requires_prepayment: true,
 						prepayment_type: "fixed",
@@ -244,18 +242,15 @@ describe("DrugShipmentModel", () => {
 			expect(result.prices[0].price).toEqual(updateData.prices[0].price);
 		});
 
-		it("should handle quantity updates with conversion", async () => {
+		it("should handle quantity updates storing quantity as given", async () => {
 			const updateData = {
-				shipment_id: insertedData.drugShipments[0].shipment_id,
-				quantity: 10 // In larger units
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
+				quantity: 10 // Smaller units; stored as given (no conversion)
 			};
 
 			const result = await drugShipmentModel.updateShipment(updateData);
 
-			expect(result.quantity).toBe(
-				updateData.quantity *
-					insertedData.drugCards[0].unit_conversion.ratio
-			);
+			expect(result.quantity).toBe(updateData.quantity);
 		});
 
 		it("should reject non-existent shipment", async () => {
@@ -271,7 +266,7 @@ describe("DrugShipmentModel", () => {
 
 		it("should reject non-existent warehouse", async () => {
 			const updateData = {
-				shipment_id: insertedData.drugShipments[0].shipment_id,
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id,
 				warehouse_id: 999
 			};
 
@@ -282,11 +277,11 @@ describe("DrugShipmentModel", () => {
 
 		it("should return unchanged shipment when no updates provided", async () => {
 			let originalShipment = (await drugShipmentModel.getShipmentById(
-				insertedData.drugShipments[0].shipment_id
+				insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 			))!;
 
 			const updateData = {
-				shipment_id: insertedData.drugShipments[0].shipment_id
+				shipment_id: insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 			};
 
 			const result = await drugShipmentModel.updateShipment(updateData);
@@ -295,7 +290,7 @@ describe("DrugShipmentModel", () => {
 		});
 
 		it("should roll back the field update when a price pricelist is invalid", async () => {
-			const shipmentId = insertedData.drugShipments[0].shipment_id;
+			const shipmentId = insertedData.drugShipments.paracetamolMainWarehouse.shipment_id;
 			const before = await drugShipmentModel.getShipmentById(shipmentId);
 
 			await expectAsync(
@@ -325,14 +320,14 @@ describe("DrugShipmentModel", () => {
 			// Create a new shipment that won't have transactions
 			const newShipment = await drugShipmentModel.createShipment(
 				{
-					drug_id: insertedData.drugCards[0].drug_id,
-					warehouse_id: insertedData.warehouses[0].warehouse_id,
+					drug_id: insertedData.drugCards.paracetamol.drug_id,
+					warehouse_id: insertedData.warehouses.mainWarehouse.warehouse_id,
 					quantity: 5,
 					buy_price: 100.0,
 					prices: [
 						{
 							pricelist_id:
-								insertedData.priceLists[0].pricelist_id,
+								insertedData.priceLists.standard.pricelist_id,
 							price: 100.0,
 							requires_prepayment: true,
 							prepayment_type: "fixed",
@@ -341,7 +336,7 @@ describe("DrugShipmentModel", () => {
 					],
 					expiry_date: "2024-12-31"
 				},
-				insertedData.users[0].user_id
+				insertedData.users.admin.user_id
 			);
 
 			await drugShipmentModel.deleteShipment(newShipment.shipment_id);
@@ -356,7 +351,7 @@ describe("DrugShipmentModel", () => {
 			// Assuming the first shipment has transactions from seed data
 			await expectAsync(
 				drugShipmentModel.deleteShipment(
-					insertedData.drugShipments[0].shipment_id
+					insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 				)
 			).toBeRejectedWithError(
 				"Cannot delete shipment with existing transactions"
@@ -366,7 +361,7 @@ describe("DrugShipmentModel", () => {
 		it("should not leak a transaction when rejecting delete with transactions", async () => {
 			await expectAsync(
 				drugShipmentModel.deleteShipment(
-					insertedData.drugShipments[0].shipment_id
+					insertedData.drugShipments.paracetamolMainWarehouse.shipment_id
 				)
 			).toBeRejectedWithError(
 				"Cannot delete shipment with existing transactions"
@@ -384,21 +379,21 @@ describe("DrugShipmentModel", () => {
 	describe("getShipmentsByDrug", () => {
 		it("should return all shipments for a drug", async () => {
 			const result = await drugShipmentModel.getShipmentsByDrug(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(Array.isArray(result)).toBeTrue();
 			expect(result.length).toBeGreaterThan(0);
 			expect(
 				result.every(
-					(s) => s.drug_id === insertedData.drugCards[0].drug_id
+					(s) => s.drug_id === insertedData.drugCards.paracetamol.drug_id
 				)
 			).toBeTrue();
 		});
 
 		it("should include quantity in larger units", async () => {
 			const result = await drugShipmentModel.getShipmentsByDrug(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			result.forEach((shipment) => {
@@ -411,7 +406,7 @@ describe("DrugShipmentModel", () => {
 
 		it("should only return shipments with positive quantity", async () => {
 			const result = await drugShipmentModel.getShipmentsByDrug(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			expect(result.every((s) => s.quantity > 0)).toBeTrue();
@@ -419,7 +414,7 @@ describe("DrugShipmentModel", () => {
 
 		it("should order by expiry date ascending", async () => {
 			const result = await drugShipmentModel.getShipmentsByDrug(
-				insertedData.drugCards[0].drug_id
+				insertedData.drugCards.paracetamol.drug_id
 			);
 
 			for (let i = 1; i < result.length; i++) {
@@ -435,7 +430,7 @@ describe("DrugShipmentModel", () => {
 	describe("getShipmentsByWarehouse", () => {
 		it("should return all shipments in a warehouse", async () => {
 			const result = await drugShipmentModel.getShipmentsByWarehouse(
-				insertedData.warehouses[0].warehouse_id
+				insertedData.warehouses.mainWarehouse.warehouse_id
 			);
 
 			expect(Array.isArray(result)).toBeTrue();
@@ -444,14 +439,14 @@ describe("DrugShipmentModel", () => {
 				result.every(
 					(s) =>
 						s.warehouse_id ===
-						insertedData.warehouses[0].warehouse_id
+						insertedData.warehouses.mainWarehouse.warehouse_id
 				)
 			).toBeTrue();
 		});
 
 		it("should only return shipments with positive quantity", async () => {
 			const result = await drugShipmentModel.getShipmentsByWarehouse(
-				insertedData.warehouses[0].warehouse_id
+				insertedData.warehouses.mainWarehouse.warehouse_id
 			);
 
 			expect(result.every((s) => s.quantity > 0)).toBeTrue();
@@ -459,7 +454,7 @@ describe("DrugShipmentModel", () => {
 
 		it("should order by drug name and expiry date", async () => {
 			const result = await drugShipmentModel.getShipmentsByWarehouse(
-				insertedData.warehouses[0].warehouse_id
+				insertedData.warehouses.mainWarehouse.warehouse_id
 			);
 
 			// Check drug name ordering

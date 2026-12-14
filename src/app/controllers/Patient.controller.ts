@@ -494,17 +494,18 @@ export class PatientController {
 	async removeServiceFromPatient(req: Request, res: Response) {
 		try {
 			const patientId = parseInt(req.params.id);
-			const serviceId = parseInt(req.params.serviceId);
+			const activeServiceId = parseInt(req.params.activeServiceId);
 
 			const result = await PatientModel.removeServiceFromPatient(
 				patientId,
-				serviceId
+				activeServiceId
 			);
 			res.status(200).json(result);
 		} catch (error) {
 			if (
 				error.message === "Patient not found" ||
-				error.message === "Active service not found"
+				error.message === "Active service not found" ||
+				error.message === "Patient service not found"
 			) {
 				res.status(400).json({ error: error.message });
 			} else if (error.message === "Patient is not currently admitted") {

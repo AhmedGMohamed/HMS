@@ -66,13 +66,13 @@ describe("ReportsController — doctor report", () => {
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
-		referringId = String(data.doctors[1].doctor_id);
+		referringId = String(data.doctors.sarahJohnson.doctor_id);
 
 		// One attended admission so the `attended` population is not empty.
 		await query(
 			`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
 			 VALUES ($1, $2)`,
-			[data.patientHistories[0].patient_history_id, data.doctors[0].doctor_id]
+			[data.patientHistories.johnPatient.patient_history_id, data.doctors.johnSmith.doctor_id]
 		);
 	});
 
@@ -116,7 +116,7 @@ describe("ReportsController — doctor report", () => {
 		const payload = lastPayload(res);
 		expect(payload.summary.relationship).toBe("referred");
 		expect(payload.data.length).toBe(1);
-		expect(payload.data[0].doctor_id).toBe(data.doctors[1].doctor_id);
+		expect(payload.data[0].doctor_id).toBe(data.doctors.sarahJohnson.doctor_id);
 		expect(payload.data[0].doctor_type).toBe("referring");
 	});
 
@@ -128,7 +128,7 @@ describe("ReportsController — doctor report", () => {
 		);
 		const attendedPayload = lastPayload(attended);
 		expect(attendedPayload.summary.relationship).toBe("attended");
-		expect(attendedPayload.data[0].doctor_id).toBe(data.doctors[0].doctor_id);
+		expect(attendedPayload.data[0].doctor_id).toBe(data.doctors.johnSmith.doctor_id);
 
 		const one = makeResponse();
 		await ReportsController.listDoctors(
@@ -144,7 +144,7 @@ describe("ReportsController — doctor report", () => {
 		const onePayload = lastPayload(one);
 		expect(onePayload.page_size).toBe(10);
 		expect(onePayload.data.length).toBe(1);
-		expect(onePayload.data[0].doctor_id).toBe(data.doctors[1].doctor_id);
+		expect(onePayload.data[0].doctor_id).toBe(data.doctors.sarahJohnson.doctor_id);
 	});
 
 	it("rejects an unknown relationship or page size with 400 and falls back to the default sort for a bad sort column", async () => {
@@ -208,7 +208,7 @@ describe("ReportsController — doctor report", () => {
 			"page",
 			"page_size",
 		]);
-		expect(payload.doctor.doctor_id).toBe(data.doctors[1].doctor_id);
+		expect(payload.doctor.doctor_id).toBe(data.doctors.sarahJohnson.doctor_id);
 		expect(Object.keys(payload.summary)).toEqual([
 			"patients",
 			"admissions",
@@ -275,7 +275,9 @@ describe("ReportsController — doctor report", () => {
 			"totals",
 			"patients",
 		]);
-		expect(payload.data[0].patients[0].admissions).toBeUndefined();
+		expect(
+			payload.data[0].patients.every((p) => p.admissions === undefined)
+		).toBeTrue();
 	});
 
 	it("attaches admissions only for a single-doctor export", async () => {
@@ -291,7 +293,11 @@ describe("ReportsController — doctor report", () => {
 		const payload = lastPayload(single);
 		expect(payload.data.length).toBe(1);
 		expect(payload.data[0].patients.length).toBeGreaterThan(0);
-		expect(Array.isArray(payload.data[0].patients[0].admissions)).toBeTrue();
+		expect(
+			Array.isArray(
+				payload.data[0].patients.find((p) => p.admissions)?.admissions
+			)
+		).toBeTrue();
 
 		// Without `doctor_id` the flag is ignored, not an error.
 		const all = makeResponse();
@@ -299,7 +305,11 @@ describe("ReportsController — doctor report", () => {
 			makeRequest({ ...RANGE, include_admissions: "true" }),
 			asResponse(all)
 		);
-		expect(lastPayload(all).data[0].patients[0].admissions).toBeUndefined();
+		expect(
+			lastPayload(all).data[0].patients.every(
+				(p) => p.admissions === undefined
+			)
+		).toBeTrue();
 	});
 
 	it("accepts include_admissions=false as false", async () => {
@@ -313,7 +323,11 @@ describe("ReportsController — doctor report", () => {
 			asResponse(res)
 		);
 
-		expect(lastPayload(res).data[0].patients[0].admissions).toBeUndefined();
+		expect(
+			lastPayload(res).data[0].patients.every(
+				(p) => p.admissions === undefined
+			)
+		).toBeTrue();
 	});
 
 	it("returns 500 without leaking the underlying error", async () => {

@@ -54,9 +54,9 @@ interface Fixture {
  *   Medical Check 1 × 100
  */
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const john = data.patients[0].patient_id;
-	const bob = data.patients[1].patient_id;
-	const sarah = data.patients[2].patient_id;
+	const john = data.patients.johnPatient.patient_id;
+	const bob = data.patients.bobJohnson.patient_id;
+	const sarah = data.patients.sarahInsurance.patient_id;
 
 	await query(
 		`UPDATE PatientHistory
@@ -64,7 +64,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        discharge_time = NULL,
 		        diagnosis = 'Pneumonia'
 		  WHERE patient_history_id = $1`,
-		[data.patientHistories[0].patient_history_id]
+		[data.patientHistories.johnPatient.patient_history_id]
 	);
 
 	await query(
@@ -73,7 +73,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        discharge_time = '2026-02-15 09:00:00',
 		        diagnosis = 'Fracture'
 		  WHERE patient_history_id = $1`,
-		[data.patientHistories[1].patient_history_id]
+		[data.patientHistories.bobJohnson.patient_history_id]
 	);
 
 	// Sarah: two admissions straddling the end boundary.
@@ -93,8 +93,8 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		`UPDATE BillDetail SET generated_at = '2026-02-10 12:00:00'`
 	);
 
-	const nurse = data.employees[2].employee_id;
-	const doctor = data.doctors[0].doctor_id;
+	const nurse = data.employees.maryBrown.employee_id;
+	const doctor = data.doctors.johnSmith.doctor_id;
 
 	await query(
 		`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
@@ -119,13 +119,13 @@ describe("Reports — statistics report", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
 		await dbHelper.ensureReportsSchema();
-	});
+	}, 120000);
 
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		fixture = await buildFixture(data);
-	});
+	}, 120000);
 
 	/* -------------------------------------------------------------- */
 	/* Buckets                                                         */

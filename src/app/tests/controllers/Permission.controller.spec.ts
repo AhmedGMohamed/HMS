@@ -67,7 +67,7 @@ describe("PermissionController", () => {
 		it("should reject duplicate feature name", async () => {
 			mockRequest = {
 				body: {
-					feature_name: insertedData.permissions[0].feature_name
+					feature_name: insertedData.permissions.byName.view_dashboard.feature_name
 				}
 			};
 
@@ -84,7 +84,7 @@ describe("PermissionController", () => {
 		it("should update valid permission", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.permissions[0].permission_id.toString()
+					id: insertedData.permissions.byName.view_dashboard.permission_id.toString()
 				},
 				body: {
 					feature_name: "updated_feature"
@@ -122,10 +122,10 @@ describe("PermissionController", () => {
 		it("should reject duplicate feature name", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.permissions[1].permission_id.toString()
+					id: insertedData.permissions.byName.manage_patients.permission_id.toString()
 				},
 				body: {
-					feature_name: insertedData.permissions[0].feature_name
+					feature_name: insertedData.permissions.byName.view_dashboard.feature_name
 				}
 			};
 
@@ -175,7 +175,7 @@ describe("PermissionController", () => {
 		it("should reject deleting assigned permission", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.permissions[0].permission_id.toString()
+					id: insertedData.permissions.byName.view_dashboard.permission_id.toString()
 				}
 			};
 
@@ -192,7 +192,7 @@ describe("PermissionController", () => {
 		it("should return existing permission", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.permissions[0].permission_id.toString()
+					id: insertedData.permissions.byName.view_dashboard.permission_id.toString()
 				}
 			};
 
@@ -204,7 +204,7 @@ describe("PermissionController", () => {
 			expect(mockResponse.json).toHaveBeenCalled();
 			const response = mockResponse.json.calls.mostRecent().args[0];
 			expect(response.feature_name).toBe(
-				insertedData.permissions[0].feature_name
+				insertedData.permissions.byName.view_dashboard.feature_name
 			);
 		});
 
@@ -244,7 +244,7 @@ describe("PermissionController", () => {
 		it("should return permissions for valid role", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.roles[0].role_id.toString()
+					id: insertedData.roles.admin.role_id.toString()
 				}
 			};
 
@@ -264,7 +264,7 @@ describe("PermissionController", () => {
 		it("should return unassigned permissions for role", async () => {
 			mockRequest = {
 				params: {
-					id: insertedData.roles[1].role_id.toString()
+					id: insertedData.roles.user.role_id.toString()
 				}
 			};
 

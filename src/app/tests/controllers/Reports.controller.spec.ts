@@ -109,7 +109,7 @@ describe("ReportsController — options", () => {
 		);
 
 		const payload = res.json.calls.mostRecent().args[0];
-		expect(payload.payroll_employees.length).toBe(insertedData.employees.length);
+		expect(payload.payroll_employees.length).toBe(insertedData.employees.all.length);
 	});
 
 	it("treats Admin as holding every permission", async () => {
@@ -125,7 +125,7 @@ describe("ReportsController — options", () => {
 		);
 
 		const payload = res.json.calls.mostRecent().args[0];
-		expect(payload.payroll_employees.length).toBe(insertedData.employees.length);
+		expect(payload.payroll_employees.length).toBe(insertedData.employees.all.length);
 	});
 
 	it("returns 500 without leaking the underlying error", async () => {

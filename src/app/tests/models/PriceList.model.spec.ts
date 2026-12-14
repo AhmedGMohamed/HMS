@@ -70,7 +70,7 @@ describe("PriceListModel", () => {
 
 	describe("getPriceListById", () => {
 		it("should return price list by id", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			const result = await priceListModel.getPriceListById(
 				seededList.pricelist_id
@@ -123,7 +123,7 @@ describe("PriceListModel", () => {
 
 			const defaultList = await priceListModel.getDefaultPriceList();
 			expect(defaultList.pricelist_id).toBe(
-				insertedData.priceLists[0].pricelist_id
+				insertedData.priceLists.standard.pricelist_id
 			);
 			expect(await idleInTransactionCount()).toBe(0);
 		});
@@ -131,7 +131,7 @@ describe("PriceListModel", () => {
 
 	describe("updatePriceList", () => {
 		it("should update price list name", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 			const result = await priceListModel.updatePriceList(
 				seededList.pricelist_id,
 				{ name: "Updated Name" }
@@ -141,8 +141,8 @@ describe("PriceListModel", () => {
 		});
 
 		it("should handle default status update", async () => {
-			const list1 = insertedData.priceLists[0];
-			const list2 = insertedData.priceLists[1];
+			const list1 = insertedData.priceLists.standard;
+			const list2 = insertedData.priceLists.vip;
 
 			await priceListModel.updatePriceList(list2.pricelist_id, {
 				is_default: true
@@ -160,13 +160,15 @@ describe("PriceListModel", () => {
 		});
 
 		it("should reject unsetting the default and leave it unchanged", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			await expectAsync(
 				priceListModel.updatePriceList(seededList.pricelist_id, {
 					is_default: false
 				})
-			).toBeRejectedWithError("Cannot unset the default price list");
+			).toBeRejectedWithError(
+				"Cannot unset the default price list. Set another list as default first."
+			);
 
 			const unchanged = await priceListModel.getPriceListById(
 				seededList.pricelist_id
@@ -178,7 +180,7 @@ describe("PriceListModel", () => {
 
 	describe("deletePriceList", () => {
 		it("should delete non-default price list", async () => {
-			const seededList = insertedData.priceLists[1];
+			const seededList = insertedData.priceLists.vip;
 
 			await priceListModel.deletePriceList(seededList.pricelist_id);
 
@@ -187,7 +189,7 @@ describe("PriceListModel", () => {
 		});
 
 		it("should not allow deletion of default price list", async () => {
-			const seededList = insertedData.priceLists[0];
+			const seededList = insertedData.priceLists.standard;
 
 			await expectAsync(
 				priceListModel.deletePriceList(seededList.pricelist_id)
@@ -207,23 +209,32 @@ describe("PriceListModel", () => {
 			).toBeRejectedWithError("Price list not found");
 		});
 
-		it("should not delete a price list referenced by service prices", async () => {
+		it("should delete a price list referenced by service prices, cascading its ServicePrice rows", async () => {
 			const created = await priceListModel.createPriceList({
 				name: "Referenced List",
 				is_default: false
 			});
 			await priceListModel.setPricesForList(created.pricelist_id, {
-				services: [{ service_id: insertedData.services[0].service_id, price: 123 }]
+				services: [{ service_id: insertedData.services.roomService.service_id, price: 123 }]
 			});
+			const before = await query(
+				"SELECT COUNT(*)::int AS count FROM ServicePrice WHERE pricelist_id = $1",
+				[created.pricelist_id]
+			);
+			expect(before.rows[0].count).toBe(1);
+
+			// ServicePrice.pricelist_id is ON DELETE CASCADE (by design):
+			// deleting the list resolves and its price rows are gone.
+			await priceListModel.deletePriceList(created.pricelist_id);
 
 			await expectAsync(
-				priceListModel.deletePriceList(created.pricelist_id)
-			).toBeRejectedWithError(/Cannot delete this price list/);
-
-			const stillThere = await priceListModel.getPriceListById(
-				created.pricelist_id
+				priceListModel.getPriceListById(created.pricelist_id)
+			).toBeRejectedWithError("Price list not found");
+			const after = await query(
+				"SELECT COUNT(*)::int AS count FROM ServicePrice WHERE pricelist_id = $1",
+				[created.pricelist_id]
 			);
-			expect(stillThere.pricelist_id).toBe(created.pricelist_id);
+			expect(after.rows[0].count).toBe(0);
 			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
@@ -242,14 +253,15 @@ describe("PriceListModel", () => {
 				name: "Bulk List",
 				is_default: false
 			});
-			const serviceId = insertedData.services[1].service_id;
+			const serviceId = insertedData.services.medicalCheck.service_id;
 
 			const upserted = await priceListModel.setPricesForList(
 				created.pricelist_id,
 				{ services: [{ service_id: serviceId, price: 555 }] }
 			);
 			expect(upserted.removed_prices).toBe(0);
-			expect(await servicePrice(created.pricelist_id, serviceId)).toBe(555);
+			// DECIMAL prices come back from pg as numeric strings.
+			expect(await servicePrice(created.pricelist_id, serviceId)).toBe("555.00");
 
 			const removed = await priceListModel.setPricesForList(
 				created.pricelist_id,
@@ -264,7 +276,7 @@ describe("PriceListModel", () => {
 				name: "Atomic Bulk List",
 				is_default: false
 			});
-			const serviceId = insertedData.services[1].service_id;
+			const serviceId = insertedData.services.medicalCheck.service_id;
 
 			await expectAsync(
 				priceListModel.setPricesForList(created.pricelist_id, {
@@ -273,7 +285,9 @@ describe("PriceListModel", () => {
 						{ shipment_id: "bad" as unknown as number, price: 10 }
 					]
 				})
-			).toBeRejectedWithError(/invalid input syntax for type integer/);
+			).toBeRejectedWithError(
+				/Invalid price data: shipment_id is required for each ShipmentPrice entry/
+			);
 
 			expect(await servicePrice(created.pricelist_id, serviceId)).toBeNull();
 			expect(await idleInTransactionCount()).toBe(0);

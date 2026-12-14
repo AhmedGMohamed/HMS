@@ -78,7 +78,7 @@ describe("DoctorModel", () => {
 			// filter has something to match.
 			await query(
 				"UPDATE Employee SET shift_type = 'morning' WHERE employee_id = $1",
-				[insertedData.employees[0].employee_id]
+				[insertedData.employees.johnSmith.employee_id]
 			);
 			const byShift = await DoctorModel.getAllDoctors({
 				shiftType: "morning"
@@ -136,8 +136,8 @@ describe("DoctorModel", () => {
 		hire_date: "2024-01-01",
 		employee_type: "doctor",
 		need_clock_in: false,
-		shift_start_time: new Date("2024-01-01T08:00:00Z"),
-		shift_end_time: new Date("2024-01-01T16:00:00Z"),
+		shift_start_time: "08:00:00",
+		shift_end_time: "16:00:00",
 		doctor_type: "attending",
 		is_active: true,
 		...overrides
@@ -164,7 +164,7 @@ describe("DoctorModel", () => {
 
 	describe("updateDoctor", () => {
 		it("should roll back the employee update when the doctor update fails", async () => {
-			const doctorId = insertedData.doctors[0].doctor_id;
+			const doctorId = insertedData.doctors.johnSmith.doctor_id;
 			await expectAsync(
 				DoctorModel.updateDoctor(doctorId, {
 					name: "Dr. Renamed Should Not Persist",
@@ -178,7 +178,7 @@ describe("DoctorModel", () => {
 		});
 
 		it("should apply a valid rename across both tables", async () => {
-			const doctorId = insertedData.doctors[0].doctor_id;
+			const doctorId = insertedData.doctors.johnSmith.doctor_id;
 			const updated = await DoctorModel.updateDoctor(doctorId, {
 				name: "Dr. John Renamed"
 			});
@@ -188,13 +188,36 @@ describe("DoctorModel", () => {
 		});
 	});
 
+	describe("searchDoctorsByName", () => {
+		it("should find doctors by partial name with doctor fields joined", async () => {
+			const sarah = await DoctorModel.searchDoctorsByName("Sarah");
+			expect(sarah.length).toBe(1);
+			expect(sarah[0].name).toBe("Dr. Sarah Johnson");
+			expect(sarah[0].doctor_type).toBe("referring");
+			expect(Number(sarah[0].referral_bonus)).toBe(50);
+
+			const smith = await DoctorModel.searchDoctorsByName("Smith");
+			expect(smith.length).toBe(1);
+			expect(smith[0].name).toBe("Dr. John Smith");
+			expect(smith[0].doctor_type).toBe("attending");
+			expect(Number(smith[0].daily_pay)).toBe(500);
+		});
+
+		it("should return an empty array when no doctor matches", async () => {
+			expect(await DoctorModel.searchDoctorsByName("Nobody")).toEqual([]);
+		});
+	});
+
 	describe("deleteDoctor", () => {
 		it("should delete a freshly created doctor from both tables", async () => {
 			const created = await DoctorModel.createDoctor(
 				doctorDto("Dr. Delete Me", { doctor_type: "referring" })
 			);
+			// TIME columns round-trip as 'HH:mm:ss' strings.
+			expect(created.shift_start_time).toBe("08:00:00");
+			expect(created.shift_end_time).toBe("16:00:00");
 			const idRow = await query(
-				"SELECT doctor_id FROM Doctor WHERE employee_id = $1",
+				"SELECT doctor_id FROM Doctor WHERE doctor_id = $1",
 				[created.employee_id]
 			);
 			const doctorId = idRow.rows[0].doctor_id as number;

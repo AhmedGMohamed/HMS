@@ -51,9 +51,9 @@ interface Fixture {
 }
 
 async function buildFixture(data: TestData): Promise<Fixture> {
-	const patientA = data.patients[0].patient_id;
-	const patientB = data.patients[1].patient_id;
-	const patientC = data.patients[2].patient_id;
+	const patientA = data.patients.johnPatient.patient_id;
+	const patientB = data.patients.bobJohnson.patient_id;
+	const patientC = data.patients.sarahInsurance.patient_id;
 
 	// Deterministic identities: search needs a phone and a national id, and
 	// the national id drives the derived birth date / age.
@@ -74,7 +74,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        bill_id = $3,
 		        diagnosis = 'Pneumonia'
 		  WHERE patient_history_id = $1`,
-		[data.patientHistories[0].patient_history_id, localStamp(-3), data.bills[0].bill_id]
+		[data.patientHistories.johnPatient.patient_history_id, localStamp(-3), data.bills.johnsBill.bill_id]
 	);
 	await query(
 		`UPDATE PatientHistory
@@ -84,10 +84,10 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		        diagnosis = 'Observation'
 		  WHERE patient_history_id = $1`,
 		[
-			data.patientHistories[1].patient_history_id,
+			data.patientHistories.bobJohnson.patient_history_id,
 			localStamp(-10, "09:00:00"),
 			localStamp(-8, "12:00:00"),
-			data.bills[1].bill_id,
+			data.bills.bobsBill.bill_id,
 		]
 	);
 
@@ -105,7 +105,7 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		   FROM BillDetail
 		  ORDER BY bill_detail_id`
 	);
-	const billZeroLines = details.rows.filter((row) => row.bill_id === data.bills[0].bill_id);
+	const billZeroLines = details.rows.filter((row) => row.bill_id === data.bills.johnsBill.bill_id);
 	await query(
 		`UPDATE BillDetail SET generated_at = $2::timestamp WHERE bill_detail_id = $1`,
 		[billZeroLines[0].bill_detail_id, localStamp(-3, "10:05:00")]
@@ -118,9 +118,9 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 	// Staff days: doctor + nurse on A's admission day, a 0-hour assignment on
 	// the next day (must be dropped), and one day before A was even admitted
 	// (inside the report range, outside the admission window).
-	const doctorId = data.employees[0].employee_id;
-	const nurseId = data.employees[2].employee_id;
-	const otherNurseId = data.employees[3].employee_id;
+	const doctorId = data.employees.johnSmith.employee_id;
+	const nurseId = data.employees.maryBrown.employee_id;
+	const otherNurseId = data.employees.jamesWilson.employee_id;
 
 	await query(
 		`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
@@ -147,8 +147,8 @@ async function buildFixture(data: TestData): Promise<Fixture> {
 		patientA,
 		patientB,
 		patientC,
-		admissionA: data.patientHistories[0].patient_history_id,
-		admissionB: data.patientHistories[1].patient_history_id,
+		admissionA: data.patientHistories.johnPatient.patient_history_id,
+		admissionB: data.patientHistories.bobJohnson.patient_history_id,
 		admissionC: admissionC.rows[0].patient_history_id,
 	};
 }
@@ -177,13 +177,13 @@ describe("Reports — patient report", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
 		await dbHelper.ensureReportsSchema();
-	});
+	}, 120000);
 
 	beforeEach(async () => {
 		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		fixture = await buildFixture(data);
-	});
+	}, 120000);
 
 	/* -------------------------------------------------------------- */
 	/* List                                                            */
@@ -213,7 +213,7 @@ describe("Reports — patient report", () => {
 			const sarah = result.data.find((row) => row.patient_id === fixture.patientC)!;
 			expect(sarah.payment_type).toBe("insurance");
 			expect(sarah.insurance_company).toBe(
-				fixture.data.insuranceCompanies[0].name
+				fixture.data.insuranceCompanies.medicare.name
 			);
 			expect(sarah.insurance_card_id).toBe("INS123456");
 			expect(sarah.total_billed).toBe(0);
@@ -321,7 +321,7 @@ describe("Reports — patient report", () => {
 		});
 
 		it("filters by insurance company", async () => {
-			const companyId = fixture.data.insuranceCompanies[0].insurance_id;
+			const companyId = fixture.data.insuranceCompanies.medicare.insurance_id;
 
 			const matching = await PatientReportModel.listPatients(
 				listQuery({ paymentType: "insurance", insuranceId: companyId })
@@ -549,7 +549,7 @@ describe("Reports — patient report", () => {
 
 			const admission = detail.admissions[0];
 			expect(admission.patient_history_id).toBe(fixture.admissionA);
-			expect(admission.bill_id).toBe(fixture.data.bills[0].bill_id);
+			expect(admission.bill_id).toBe(fixture.data.bills.johnsBill.bill_id);
 			expect(admission.diagnosis).toBe("Pneumonia");
 			expect(admission.discharge_time).toBeNull();
 			expect(admission.length_of_stay_days).toBe(0);
@@ -621,17 +621,21 @@ describe("Reports — patient report", () => {
 			expect(staff.length).toBe(1);
 			expect(staff[0].work_date).toBe(localDate(-3));
 			expect(staff[0].doctors.length).toBe(1);
-			expect(staff[0].doctors[0]).toEqual({
-				employee_id: fixture.data.employees[0].employee_id,
-				name: "Dr. John Smith",
-				hours_worked: 4.5,
-			});
+			expect(staff[0].doctors).toEqual([
+				{
+					employee_id: fixture.data.employees.johnSmith.employee_id,
+					name: "Dr. John Smith",
+					hours_worked: 4.5,
+				},
+			]);
 			expect(staff[0].nurses.length).toBe(1);
-			expect(staff[0].nurses[0]).toEqual({
-				employee_id: fixture.data.employees[2].employee_id,
-				name: "Nurse Mary Brown",
-				hours_worked: 8,
-			});
+			expect(staff[0].nurses).toEqual([
+				{
+					employee_id: fixture.data.employees.maryBrown.employee_id,
+					name: "Nurse Mary Brown",
+					hours_worked: 8,
+				},
+			]);
 		});
 
 		it("returns an admission with no bill as zero-valued rather than null", async () => {

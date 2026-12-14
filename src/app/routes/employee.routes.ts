@@ -26,6 +26,16 @@ router.get("/nurses/available", verifyToken, auditLogger, (req, res) =>
 	EmployeeController.getAvailableNurses(req, res)
 );
 
+// Static segment before /:id so "search" is not captured as an id.
+router.get(
+	"/search",
+	verifyToken,
+	checkPermission("manage_employees"),
+	validateSearchTerm,
+	auditLogger,
+	(req, res) => EmployeeController.searchEmployeesByName(req, res)
+);
+
 router.get(
 	"/:id",
 	verifyToken,
@@ -56,15 +66,5 @@ router.delete(
 	auditLogger,
 	(req, res) => EmployeeController.deleteEmployee(req, res)
 );
-
-router.get(
-	"/search",
-	verifyToken,
-	checkPermission("manage_employees"),
-	validateSearchTerm,
-	auditLogger,
-	(req, res) => EmployeeController.searchEmployeesByName(req, res)
-);
-
 
 export default router;

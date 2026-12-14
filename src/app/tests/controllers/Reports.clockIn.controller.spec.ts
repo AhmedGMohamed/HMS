@@ -73,14 +73,14 @@ describe("ReportsController — clock-ins", () => {
 
 		await query("DELETE FROM EmployeeClockIn");
 
-		doctorId = String(data.employees[0].employee_id);
-		nurseId = String(data.employees[2].employee_id);
+		doctorId = String(data.employees.johnSmith.employee_id);
+		nurseId = String(data.employees.maryBrown.employee_id);
 
 		await query(
 			`INSERT INTO EmployeeClockIn (employee_id, clock_in, clock_out, pay_deduction)
 			 VALUES ($1, $2::timestamp, $3::timestamp, 0)`,
 			[
-				data.employees[0].employee_id,
+				data.employees.johnSmith.employee_id,
 				localStamp(-4, "08:00:00"),
 				localStamp(-4, "17:00:00"),
 			]
@@ -90,7 +90,7 @@ describe("ReportsController — clock-ins", () => {
 			`INSERT INTO EmployeeClockIn (employee_id, clock_in, clock_out, pay_deduction)
 			 VALUES ($1, $2::timestamp, $3::timestamp, 40)`,
 			[
-				data.employees[2].employee_id,
+				data.employees.maryBrown.employee_id,
 				localStamp(-3, "09:30:00"),
 				localStamp(-3, "17:00:00"),
 			]

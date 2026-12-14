@@ -44,6 +44,12 @@ describe("billFinancials (pure)", () => {
 			expect(toMoneyNumber(Number.NaN)).toBe(0);
 			expect(toMoneyNumber(Number.POSITIVE_INFINITY)).toBe(0);
 		});
+
+		it("coerces non-numeric non-string inputs to zero", () => {
+			expect(toMoneyNumber(true)).toBe(0);
+			expect(toMoneyNumber({})).toBe(0);
+			expect(toMoneyNumber(" 12.5 ")).toBe(12.5);
+		});
 	});
 
 	describe("normalizeScope", () => {
@@ -59,6 +65,21 @@ describe("billFinancials (pure)", () => {
 
 		it("falls back to every category when only unknown names are given", () => {
 			expect(normalizeScope(["nonsense"])).toEqual([...BILL_CATEGORIES]);
+		});
+
+		it("treats category names case-sensitively", () => {
+			expect(normalizeScope(["Services"])).toEqual([...BILL_CATEGORIES]);
+			expect(normalizeScope(["drugs", "Drugs"])).toEqual(["drugs"]);
+		});
+
+		it("dedupes duplicate categories preserving first-seen order", () => {
+			expect(normalizeScope(["drugs", "services", "drugs"])).toEqual([
+				"drugs",
+				"services"
+			]);
+			expect(normalizeScope(["services", "services"])).toEqual([
+				"services"
+			]);
 		});
 	});
 
@@ -257,6 +278,48 @@ describe("billFinancials (pure)", () => {
 				administrativeExpenses: "50.00",
 			} as unknown as Parameters<typeof calculateBillFinancials>[0]);
 			expect(result.finalTotal).toBeCloseTo(1620 + 233.8 + 50, 6);
+		});
+
+		it("is idempotent for duplicate scope entries (no double-counting)", () => {
+			const single = calculateBillFinancials(
+				baseInput({
+					discount: 10,
+					discountType: "percentage",
+					discountScope: ["services"],
+					vatPercentage: 5,
+					vatScope: ["services", "drugs"]
+				})
+			);
+			const duplicated = calculateBillFinancials(
+				baseInput({
+					discount: 10,
+					discountType: "percentage",
+					discountScope: ["services", "services"],
+					vatPercentage: 5,
+					vatScope: ["services", "drugs", "drugs"]
+				})
+			);
+			expect(duplicated).toEqual(single);
+			expect(duplicated.discountableAmount).toBe(1000);
+		});
+
+		it("applies no discount when the discountable base is zero", () => {
+			const result = calculateBillFinancials({
+				services: 0,
+				drugs: 0,
+				supplies: 0,
+				tests: 0,
+				discount: 50,
+				discountType: "fixed",
+				discountScope: null,
+				vatPercentage: 10,
+				vatScope: null,
+				administrativeExpenses: 100,
+			});
+			expect(result.discountAmount).toBe(0);
+			// VAT still applies to administrative expenses alone.
+			expect(result.vatAmount).toBeCloseTo(10, 6);
+			expect(result.finalTotal).toBeCloseTo(110, 6);
 		});
 
 		it("charges VAT on admin expenses even when every scope is empty", () => {
