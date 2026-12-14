@@ -72,6 +72,17 @@ export class AuditLogModel {
 				placeholders.push(`details = $${values.length + 1}`);
 			}
 
+			if (placeholders.length === 0) {
+				// No updatable fields: return the current row unchanged
+				// instead of emitting `SET` with no assignments (PG
+				// syntax error). Mirrors WarehouseModel.updateWarehouse.
+				const current = await query(
+					"SELECT * FROM AuditLog WHERE log_id = $1",
+					[audit.log_id]
+				);
+				return current.rows[0];
+			}
+
 			const sql = `
 				UPDATE AuditLog
 				SET ${placeholders.join(", ")}
@@ -114,7 +125,7 @@ export class AuditLogModel {
 				SELECT a.*, u.username
 				FROM AuditLog a
 				JOIN "User" u ON a.user_id = u.user_id
-				WHERE user_id = $1`;
+				WHERE a.user_id = $1`;
 			const result = await query(sql, [userId]);
 			return result.rows;
 		} catch (error) {

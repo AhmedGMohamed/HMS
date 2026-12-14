@@ -1,11 +1,9 @@
 import auditLogModel from "../../models/AuditLog.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
-// DB-backed suite. NOTE: `getAuditLogsByUserId` is intentionally not
-// covered — it always fails with PG 42702 (ambiguous `user_id` WHERE
-// after the User join); recorded as an adjudication candidate in
-// counts-ledger.md (Slice 4). Likewise the empty-update case of
-// updateAuditLog (SQL syntax error) is not asserted.
+// DB-backed suite. (Slice 4 adjudication candidates for
+// getAuditLogsByUserId ambiguity and empty-update SQL were fixed in
+// Slice 5 C1 and are covered below.)
 (process.env.NODE_ENV === "test" ? describe : xdescribe)("AuditLogModel", () => {
 	let insertedData: TestData;
 
@@ -90,6 +88,47 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 			const persisted = await auditLogModel.getAuditLogById(logout.log_id);
 			expect(persisted.action_type).toBe("signout");
+		});
+
+		it("should return the current row unchanged for an empty update", async () => {
+			const { logout } = await seedTwoLogs();
+
+			const result = await auditLogModel.updateAuditLog({
+				log_id: logout.log_id
+			});
+
+			expect(result.log_id).toBe(logout.log_id);
+			expect(result.action_type).toBe("logout");
+			const persisted = await auditLogModel.getAuditLogById(logout.log_id);
+			expect(persisted.action_type).toBe("logout");
+		});
+	});
+
+	describe("getAuditLogsByUserId", () => {
+		it("should return only the given user's logs with usernames joined", async () => {
+			await seedTwoLogs();
+
+			const adminLogs = await auditLogModel.getAuditLogsByUserId(
+				insertedData.users.admin.user_id
+			);
+			expect(adminLogs.length).toBe(1);
+			expect(adminLogs[0].action_type).toBe("login");
+			expect(adminLogs[0].username).toBe("admin");
+
+			const userLogs = await auditLogModel.getAuditLogsByUserId(
+				insertedData.users.user.user_id
+			);
+			expect(userLogs.length).toBe(1);
+			expect(userLogs[0].username).toBe("user");
+		});
+
+		it("should return an empty array for a user with no logs", async () => {
+			await seedTwoLogs();
+
+			const rows = await auditLogModel.getAuditLogsByUserId(
+				insertedData.users.limited.user_id
+			);
+			expect(rows).toEqual([]);
 		});
 	});
 
