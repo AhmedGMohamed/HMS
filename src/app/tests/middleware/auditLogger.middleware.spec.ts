@@ -5,9 +5,8 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 // DB-backed suite: auditLogger writes AuditLog rows (user_id from
 // req.user), so these specs seed real users and assert real rows.
-// Adjudication candidates (see counts-ledger.md): unauthenticated
-// requests FK-fail on user_id=0, and query strings in originalUrl
-// defeat route-description matching ("Unknown").
+// Slice-7 Q5/Q6 fixes: unauthenticated requests soft-skip the write,
+// and query strings are stripped before route matching.
 (process.env.NODE_ENV === "test" ? describe : xdescribe)(
 	"auditLogger middleware",
 	() => {
@@ -95,7 +94,7 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(rows[0].details.description).toBe("Unknown");
 		});
 
-		it("should capture query params even though the query string defeats description matching", async () => {
+		it("should resolve the route description with a query string and still capture the query", async () => {
 			await run(
 				makeReq({
 					method: "GET",
@@ -107,7 +106,8 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			const rows = await AuditLogModel.getAllAuditLogs();
 			expect(rows.length).toBe(1);
 			expect(rows[0].details.query).toEqual({ q: "smith" });
-			expect(rows[0].details.description).toBe("Unknown");
+			expect(rows[0].details.description).toBe("Search patients");
+			expect(rows[0].details.url).toBe("/api/patients/search?q=smith");
 		});
 
 		it("should wrap PATCH as Update with an Unknown description (empty PATCH map)", async () => {
@@ -125,10 +125,7 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(rows[0].details.description).toBe("Unknown");
 		});
 
-		it("should reject without calling next when there is no authenticated user", async () => {
-			// Current behaviour: user_id defaults to 0 and the AuditLog FK
-			// rejects the insert, so the middleware throws before next().
-			// Recorded as an adjudication candidate in counts-ledger.md.
+		it("should pass through without writing an audit row when there is no authenticated user", async () => {
 			const req = makeReq({
 				method: "GET",
 				originalUrl: "/api/patients"
@@ -136,15 +133,13 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			delete (req as unknown as Record<string, unknown>).user;
 			const next = jasmine.createSpy("next");
 
-			await expectAsync(
-				auditLogger(
-					req,
-					{} as Response,
-					next as unknown as Parameters<typeof auditLogger>[2]
-				)
-			).toBeRejectedWithError(/foreign key/);
+			await auditLogger(
+				req,
+				{} as Response,
+				next as unknown as Parameters<typeof auditLogger>[2]
+			);
 
-			expect(next).not.toHaveBeenCalled();
+			expect(next).toHaveBeenCalled();
 			expect(await AuditLogModel.getAllAuditLogs()).toEqual([]);
 		});
 	}
