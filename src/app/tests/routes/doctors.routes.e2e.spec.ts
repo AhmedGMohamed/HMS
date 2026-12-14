@@ -120,14 +120,13 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(res.body[0].service_name).toBe("Room Service");
 		});
 
-		it("currently 400s doctor search (route shadowed by /:id — adjudication)", async () => {
-			// GET /doctors/:id is registered before GET /doctors/search, so
-			// "search" is captured as an id and validateId rejects it.
+		it("searches doctors by name (static /search registered before /:id)", async () => {
 			const res = await admin(
 				request(app).get("/api/doctors/search?q=Sarah")
 			);
-			expect(res.status).toBe(400);
-			expect(res.body).toEqual({ error: "Invalid ID parameter" });
+			expect(res.status).toBe(200);
+			expect(res.body.length).toBe(1);
+			expect(res.body[0].doctor_type).toBe("referring");
 		});
 	}
 );

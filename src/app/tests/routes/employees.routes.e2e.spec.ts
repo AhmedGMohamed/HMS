@@ -131,15 +131,13 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(deleted.status).toBe(204);
 		});
 
-		it("currently 400s employee search (route shadowed by /:id — adjudication)", async () => {
-			// GET /:id is registered before GET /search, so "search" is
-			// captured as an id and validateId rejects it. Recorded as an
-			// adjudication candidate; asserted as current behaviour.
+		it("searches employees by name (static /search registered before /:id)", async () => {
 			const res = await employeesMgr(
 				request(app).get("/api/employees/search?q=Mary")
 			);
-			expect(res.status).toBe(400);
-			expect(res.body).toEqual({ error: "Invalid ID parameter" });
+			expect(res.status).toBe(200);
+			expect(res.body.length).toBe(1);
+			expect(res.body[0].name).toBe("Nurse Mary Brown");
 		});
 	}
 );

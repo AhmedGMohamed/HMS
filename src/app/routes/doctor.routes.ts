@@ -3,7 +3,6 @@ import { Router } from "express";
 import DoctorController from "../controllers/Doctor.controller.js";
 import {
 	verifyToken,
-	checkPermission,
 	adminOnly
 } from "../middleware/auth.middleware.js";
 import {
@@ -19,6 +18,15 @@ router.get(
 	verifyToken,
 	auditLogger,
 	(req, res) => DoctorController.getAllDoctors(req, res)
+);
+
+// Static segment before /:id so "search" is not captured as an id.
+router.get(
+	"/search",
+	verifyToken,
+	validateSearchTerm,
+	auditLogger,
+	(req, res) => DoctorController.searchDoctorsByName(req, res)
 );
 
 router.get(
@@ -49,14 +57,6 @@ router.delete(
 	validateId,
 	auditLogger,
 	(req, res) => DoctorController.deleteDoctor(req, res)
-);
-
-router.get(
-	"/search",
-	verifyToken,
-	validateSearchTerm,
-	auditLogger,
-	(req, res) => DoctorController.searchDoctorsByName(req, res)
 );
 
 router.get(
