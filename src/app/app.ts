@@ -51,7 +51,8 @@ export function createApp() {
 
 	// React Router owns the client-side routes (Express 5 syntax).
 	app.get("/{*splat}", (_req, res) => {
-		res.sendFile(path.join(rendererDist, "index.html"));
+		// {root} form: an absolute Windows path 404s in Express 5 sendFile.
+		res.sendFile("index.html", { root: rendererDist });
 	});
 
 	//app.use(errorHandler);

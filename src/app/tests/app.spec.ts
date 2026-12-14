@@ -55,20 +55,18 @@ import { createApp } from "../app.js";
 		expect(res.body).toEqual({ error: "Not found" });
 	});
 
-	it("unknown non-API path falls through to the SPA fallback (not the JSON API 404)", async () => {
+	it("unknown non-API path falls through to the SPA fallback (200 HTML shell)", async () => {
 		const res = await request(app).get("/some/client/route");
-		// The fallback handler calls res.sendFile(<abs renderer index>).
-		// On POSIX that serves the shell (200); on Windows/Express 5 the
-		// absolute-path sendFile 404s (adjudication candidate in
-		// counts-ledger.md — root-option form works). Either way the
-		// response is HTML from the fallback, never the JSON API 404.
+		expect(res.status).toBe(200);
 		expect(res.type).toContain("html");
-		if (res.status === 200) {
-			expect(res.text).toContain("spa-stub");
-		} else {
-			expect(res.status).toBe(404);
-			expect(res.body).toEqual({});
-		}
+		expect(res.text).toContain("spa-stub");
+	});
+
+	it("deep link /patients/3 also serves the SPA shell (200)", async () => {
+		const res = await request(app).get("/patients/3");
+		expect(res.status).toBe(200);
+		expect(res.type).toContain("html");
+		expect(res.text).toContain("spa-stub");
 	});
 
 	it("unauthenticated protected route returns 401", async () => {
