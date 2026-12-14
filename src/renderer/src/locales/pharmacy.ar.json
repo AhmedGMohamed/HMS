@@ -26,8 +26,7 @@
       "nearestExpiry": "أقرب تاريخ انتهاء",
       "warehouseName": "اسم المخزن",
       "location": "الموقع",
-      "totalShipments": "إجمالي الشحنات",
-      "medicalSupplyShipments": "شحنات المستلزمات الطبية"
+      "totalShipments": "إجمالي الشحنات"
     },
     "modals": {
       "createDrug": "إضافة دواء جديد",

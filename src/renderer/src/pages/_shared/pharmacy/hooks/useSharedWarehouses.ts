@@ -35,8 +35,10 @@ export interface UseWarehousesResult {
  * share the same hook (the warehouse domain is shared, only the
  * inventory dialog differs per page).
  *
- * `listWarehouses()` already aggregates `totalShipments` / `totalDrugs`
- * / `totalStockValue` / `totalMedicalSupplyShipments`. The "View Inventory" breakdown is derived from
+ * `listWarehouses()` already aggregates `totalShipments` (drugs) /
+ * `totalDrugs` / `totalStockValue` / `totalMedicalSupplyShipments`
+ * (supplies) — each panel displays only its own domain's shipment
+ * count. The "View Inventory" breakdown is derived from
  * `listShipmentsByWarehouse(id)` because the dedicated
  * `getWarehouseInventory` controller is not route-mounted (§3.2 caveat).
  */

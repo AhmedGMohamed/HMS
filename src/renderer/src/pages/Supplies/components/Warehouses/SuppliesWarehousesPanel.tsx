@@ -48,7 +48,9 @@ interface SuppliesWarehousesPanelProps {
  * Mirrors `WarehousesPanel` from the Drugs page — same flat CRUD
  * table, same add/edit/delete actions, but the "View Inventory"
  * action opens `WarehouseSupplyInventoryDialog` (supply-specific
- * stats) instead of the drugs dialog.
+ * stats) instead of the drugs dialog. "Total Shipments" here is
+ * the medical-supply shipment count (`totalMedicalSupplyShipments`),
+ * mirroring the Drugs page's drug-shipment total.
  */
 export function SuppliesWarehousesPanel({
   warehouses,
@@ -100,9 +102,6 @@ export function SuppliesWarehousesPanel({
                 <TableHead scope="col" className="p-2 h-12 text-end">
                   {t("medicalSupplies.table.totalShipments")}
                 </TableHead>
-                <TableHead scope="col" className="p-2 h-12 text-end">
-                  {t("medicalSupplies.table.medicalSupplyShipments")}
-                </TableHead>
                 <TableHead scope="col" className="p-2 h-12 text-end" />
               </TableRow>
             </TableHeader>
@@ -120,16 +119,13 @@ export function SuppliesWarehousesPanel({
                       <Skeleton className="h-4 w-12" />
                     </TableCell>
                     <TableCell className="p-2 h-12">
-                      <Skeleton className="h-4 w-12" />
-                    </TableCell>
-                    <TableCell className="p-2 h-12">
                       <Skeleton className="h-4 w-24" />
                     </TableCell>
                   </TableRow>
                 ))
               ) : warehouses.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={5} className="h-32 p-0 align-middle">
+                  <TableCell colSpan={4} className="h-32 p-0 align-middle">
                     <EmptyState
                       title={t("medicalSupplies.warehouses.noWarehousesTitle")}
                       description={t("medicalSupplies.warehouses.noWarehouses")}
@@ -153,9 +149,6 @@ export function SuppliesWarehousesPanel({
                     </TableCell>
                     <TableCell className="p-2 h-12 text-muted-foreground">
                       {w.location}
-                    </TableCell>
-                    <TableCell className="p-2 h-12 text-end tabular-nums">
-                      {formatNumber(w.totalShipments)}
                     </TableCell>
                     <TableCell className="p-2 h-12 text-end tabular-nums">
                       {formatNumber(w.totalMedicalSupplyShipments)}

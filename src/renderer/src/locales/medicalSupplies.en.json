@@ -75,8 +75,7 @@
       "nearestExpiry": "Nearest Expiry",
       "warehouseName": "Warehouse Name",
       "location": "Location",
-      "totalShipments": "Total Shipments",
-      "medicalSupplyShipments": "Medical Supply Shipments"
+      "totalShipments": "Total Shipments"
     },
     "actions": {
       "expand": "Expand shipments",
