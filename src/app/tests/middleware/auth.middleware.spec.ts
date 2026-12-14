@@ -1,8 +1,10 @@
 // src/app/tests/middleware/auth.middleware.spec.ts
+import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import {
 	verifyToken,
 	checkPermission,
+	checkAnyPermission,
 	checkRole,
 	checkSelfOrAdmin,
 	adminOnly,
@@ -356,6 +358,89 @@ describe("Auth Middleware", () => {
 
 			expect(mockResponse.status).toHaveBeenCalledWith(403);
 		});
+	});
+
+	describe("checkAnyPermission", () => {
+		const middleware = checkAnyPermission(["perm_a", "perm_b"]);
+
+		it("should allow admin regardless of permissions", () => {
+			mockRequest = { user: { role: "Admin", permissions: [] } };
+			middleware(mockRequest, mockResponse, nextFunction);
+			expect(nextFunction).toHaveBeenCalled();
+		});
+
+		it("should allow the System role regardless of permissions", () => {
+			mockRequest = { user: { role: "System", permissions: [] } };
+			middleware(mockRequest, mockResponse, nextFunction);
+			expect(nextFunction).toHaveBeenCalled();
+		});
+
+		it("should allow a user holding any one of the listed permissions", () => {
+			mockRequest = {
+				user: { role: "User", permissions: ["perm_b"] }
+			};
+			middleware(mockRequest, mockResponse, nextFunction);
+			expect(nextFunction).toHaveBeenCalled();
+		});
+
+		it("should reject a user holding none of the listed permissions", () => {
+			mockRequest = {
+				user: { role: "User", permissions: ["other_permission"] }
+			};
+			middleware(mockRequest, mockResponse, nextFunction);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(403);
+			expect(mockResponse.status().json).toHaveBeenCalledWith({
+				error: "Insufficient permissions"
+			});
+			expect(nextFunction).not.toHaveBeenCalled();
+		});
+
+		it("should reject a non-privileged user when the required list is empty", () => {
+			mockRequest = {
+				user: { role: "User", permissions: ["perm_a"] }
+			};
+			checkAnyPermission([])(mockRequest, mockResponse, nextFunction);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(403);
+			expect(nextFunction).not.toHaveBeenCalled();
+		});
+
+		it("should reject when there is no authenticated user", () => {
+			mockRequest = {};
+			middleware(mockRequest, mockResponse, nextFunction);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(401);
+			expect(mockResponse.status().json).toHaveBeenCalledWith({
+				error: "Authentication required"
+			});
+			expect(nextFunction).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("no authenticated user (401 branches)", () => {
+		const cases: Array<
+			[string, (req: Request, res: Response, next: NextFunction) => void]
+		> = [
+			["checkPermission", checkPermission("test_permission")],
+			["checkRole", checkRole(["Admin"])],
+			["checkSelfOrAdmin", checkSelfOrAdmin],
+			["adminOnly", adminOnly],
+			["checkPermissions", checkPermissions(["permission1"])]
+		];
+
+		for (const [name, middleware] of cases) {
+			it(`${name} should respond 401 Authentication required`, () => {
+				mockRequest = { params: { id: "1" } };
+				middleware(mockRequest, mockResponse, nextFunction);
+
+				expect(mockResponse.status).toHaveBeenCalledWith(401);
+				expect(mockResponse.status().json).toHaveBeenCalledWith({
+					error: "Authentication required"
+				});
+				expect(nextFunction).not.toHaveBeenCalled();
+			});
+		}
 	});
 
 	describe("checkPermissions", () => {
