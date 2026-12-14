@@ -189,7 +189,7 @@ router.patch(
 
 // Completely remove service from patient (remove billing)
 router.delete(
-	"/:id/services/:serviceId",
+	"/:id/services/:activeServiceId",
 	verifyToken,
 	checkPermission("manage_patients"),
 	validateId,

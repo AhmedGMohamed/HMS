@@ -630,31 +630,67 @@ function lastPayload(res: MockResponse) {
 			expect(unknown.status).toHaveBeenCalledWith(400);
 		});
 
-		it("currently 500s when removing by service id (adjudication: controller/model param mismatch)", async () => {
-			// Route param is :serviceId, but PatientController passes it to
-			// PatientModel.removeServiceFromPatient(patientId, activeServiceId),
-			// which looks up ActivePatientService by active_service_id and
-			// throws "Patient service not found" — unmapped by the controller,
-			// hence 500. Recorded as an adjudication candidate (see ledger);
-			// asserted here as current behaviour so a fix flips this spec.
+		it("removes a service by active-service instance id (200) and 400s missing instances", async () => {
 			await admitBob();
 			await PatientModel.addServiceToPatient(
 				insertedData.patients.bobJohnson.patient_id,
 				insertedData.services.medicalCheck.service_id,
 				adminUser.userId
 			);
+			const { rows } = await query(
+				"SELECT active_service_id FROM ActivePatientService WHERE patient_id = $1 AND service_id = $2 ORDER BY active_service_id DESC LIMIT 1",
+				[
+					insertedData.patients.bobJohnson.patient_id,
+					insertedData.services.medicalCheck.service_id
+				]
+			);
+			const activeServiceId = rows[0].active_service_id;
 
 			const res = makeResponse();
 			await controller.removeServiceFromPatient(
 				makeRequest({
 					params: {
 						id: String(insertedData.patients.bobJohnson.patient_id),
-						serviceId: String(insertedData.services.medicalCheck.service_id)
+						activeServiceId: String(activeServiceId)
 					}
 				}),
 				asResponse(res)
 			);
-			expect(res.status).toHaveBeenCalledWith(500);
+			expect(res.status).toHaveBeenCalledWith(200);
+
+			// Missing instance id -> 400 with the model error as body.
+			const missing = makeResponse();
+			await controller.removeServiceFromPatient(
+				makeRequest({
+					params: {
+						id: String(insertedData.patients.bobJohnson.patient_id),
+						activeServiceId: "999999"
+					}
+				}),
+				asResponse(missing)
+			);
+			expect(missing.status).toHaveBeenCalledWith(400);
+			expect(lastPayload(missing)).toEqual({
+				error: "Patient service not found"
+			});
+
+			// A catalog service id is not an instance id -> also 400.
+			const catalogId = makeResponse();
+			await controller.removeServiceFromPatient(
+				makeRequest({
+					params: {
+						id: String(insertedData.patients.bobJohnson.patient_id),
+						activeServiceId: String(
+							insertedData.services.medicalCheck.service_id
+						)
+					}
+				}),
+				asResponse(catalogId)
+			);
+			expect(catalogId.status).toHaveBeenCalledWith(400);
+			expect(lastPayload(catalogId)).toEqual({
+				error: "Patient service not found"
+			});
 		});
 	});
 
