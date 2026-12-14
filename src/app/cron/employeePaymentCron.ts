@@ -9,7 +9,11 @@ import {
 import { query, withTransaction, executorFromClient, type QueryExecutor } from "../models/database/connection.js";
 import DoctorModel from "../models/Doctor.model.js";
 
-// Initialize cron jobs for employee payments
+// Initialize cron jobs for employee payments.
+//
+// Construction must NOT start timers: importing this module (e.g. from
+// tests) is side-effect free. index.ts calls start() explicitly after
+// DB bootstrap, preserving the previous boot behaviour.
 class EmployeePaymentCron {
 	private dailyPaymentJob: CronJob;
 	private perPatientDismissalJob: CronJob;
@@ -21,7 +25,7 @@ class EmployeePaymentCron {
 			"0 0 8 * * *",
 			this.processDailyPayments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 
@@ -30,7 +34,7 @@ class EmployeePaymentCron {
 			"0 0 * * * *",
 			this.processPerPatientDismissalPayments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 
@@ -39,7 +43,7 @@ class EmployeePaymentCron {
 			"0 0 * * * *",
 			this.createDailyAssignments.bind(this),
 			null,
-			true,
+			false,
 			"system"
 		);
 	}
