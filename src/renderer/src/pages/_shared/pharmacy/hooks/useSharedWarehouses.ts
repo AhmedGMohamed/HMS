@@ -36,7 +36,7 @@ export interface UseWarehousesResult {
  * inventory dialog differs per page).
  *
  * `listWarehouses()` already aggregates `totalShipments` / `totalDrugs`
- * / `totalStockValue`. The "View Inventory" breakdown is derived from
+ * / `totalStockValue` / `totalMedicalSupplyShipments`. The "View Inventory" breakdown is derived from
  * `listShipmentsByWarehouse(id)` because the dedicated
  * `getWarehouseInventory` controller is not route-mounted (§3.2 caveat).
  */

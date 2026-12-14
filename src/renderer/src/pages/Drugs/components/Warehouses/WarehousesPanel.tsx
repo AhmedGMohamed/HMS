@@ -43,7 +43,7 @@ interface WarehousesPanelProps {
 /**
  * Warehouses tab (§6.5) — flat CRUD table.
  *
- * Columns: Name · Location · Total Shipments (`tabular-nums`) · Actions
+ * Columns: Name · Location · Total Shipments · Medical Supply Shipments (both `tabular-nums`) · Actions
  * (Edit / View Inventory / Delete). "View Inventory" opens the summary +
  * breakdown dialog; delete is gated by `ConfirmDialog`.
  */

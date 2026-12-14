@@ -1891,9 +1891,14 @@ export const dbHelper = {
 				// SET lock_timeout in the same multi-statement batch so a
 				// blocked TRUNCATE errors 55P03 after 3s and hits the
 				// retry below instead of waiting silently (and
-				// unboundedly) behind a lingering transaction.
+				// unboundedly) behind a lingering transaction. The whole
+				// batch is one implicit transaction (pg simple query):
+				// on success the trailing RESET lock_timeout commits and
+				// the session setting self-reverts; on failure the batch
+				// (SET included) rolls back, and each retry re-issues
+				// the full batch, re-setting lock_timeout first.
 				await query(
-					`SET lock_timeout TO '3s'; TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
+					`SET lock_timeout TO '3s'; TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE; RESET lock_timeout`
 				);
 				return;
 			} catch (error) {

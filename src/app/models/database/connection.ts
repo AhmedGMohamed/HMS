@@ -31,7 +31,7 @@ switch (process.env.NODE_ENV) {
 			database: process.env.DB_NAME_TEST,
 			password: process.env.DB_PASSWORD_TEST,
 			port: parseInt(process.env.DB_PORT_TEST || "5432"),
-			// Test pool only: reap transactions left idle in-transaction
+			// _TEST pool only (also serves dev/development NODE_ENV): reap transactions left idle in-transaction
 			// for >15s so they cannot hold AccessExclusive locks against
 			// clearDatabase's TRUNCATE indefinitely (prod pool untouched).
 			idle_in_transaction_session_timeout: 15000
