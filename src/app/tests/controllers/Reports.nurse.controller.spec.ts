@@ -59,7 +59,6 @@ describe("ReportsController — nurse report", () => {
 
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
-		await dbHelper.ensureReportsSchema();
 	});
 
 	beforeEach(async () => {

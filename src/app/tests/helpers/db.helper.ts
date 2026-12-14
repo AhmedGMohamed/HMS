@@ -1543,9 +1543,6 @@ export const dbHelper = {
 	// Main Seeding Function
 	async seedDatabase(): Promise<TestData> {
 		overridePgDate();
-		// Must run before the transaction: `HMS_test` may predate the
-		// Phase 6.12 columns.
-		await this.ensureAdminSchema();
 		try {
 			return await withTransaction(async (client) => {
 				const exec = executorFromClient(client);
@@ -1927,53 +1924,6 @@ export const dbHelper = {
 	 */
 	async clearEmployeeClockIns() {
 		await query("DELETE FROM EmployeeClockIn");
-	},
-
-	/**
-	 * Additive schema required by the Reports specs (Phase 6.11).
-	 *
-	 * `HMS_test` may predate the bill scope columns and the report indexes, so
-	 * the Reports suites call this from `beforeAll` instead of relying on
-	 * `initDB()` (which only runs when the database is first created). Every
-	 * statement is idempotent.
-	 */
-	async ensureReportsSchema(): Promise<void> {
-		await query(`
-			ALTER TABLE Bill
-				ADD COLUMN IF NOT EXISTS discount_scope JSONB DEFAULT '["services", "drugs", "supplies", "tests"]',
-				ADD COLUMN IF NOT EXISTS vat_scope_custom JSONB DEFAULT '["services", "drugs", "supplies", "tests"]';
-			CREATE INDEX IF NOT EXISTS idx_employee_payment_employee_issued
-				ON EmployeePayment(employee_id, issued_timestamp) WHERE is_void = false;
-			CREATE INDEX IF NOT EXISTS idx_employee_clock_in_employee_clock_in
-				ON EmployeeClockIn(employee_id, clock_in);
-			CREATE INDEX IF NOT EXISTS idx_employee_clock_in_deduction
-				ON EmployeeClockIn(employee_id, clock_in) WHERE pay_deduction > 0;
-			CREATE INDEX IF NOT EXISTS idx_employee_need_clock_in
-				ON Employee(need_clock_in, is_active);
-		`);
-	},
-
-	/**
-	 * Additive schema required by the Admin specs (Phase 6.12).
-	 *
-	 * Same rationale as `ensureReportsSchema`: `initDB()` only runs when the
-	 * database is first created, so a pre-existing `HMS_test` needs the new
-	 * columns added explicitly.
-	 *
-	 * Deliberately limited to columns + indexes. The `System` role row is
-	 * seeded by `seedRoles()` — the production `ensureAdminSchema()` bootstraps
-	 * it when missing, and doing that here too would create a duplicate.
-	 */
-	async ensureAdminSchema(): Promise<void> {
-		await query(`
-			ALTER TABLE "User" ADD COLUMN IF NOT EXISTS is_active  BOOLEAN NOT NULL DEFAULT TRUE;
-			ALTER TABLE "User" ADD COLUMN IF NOT EXISTS is_system  BOOLEAN NOT NULL DEFAULT FALSE;
-			ALTER TABLE "User" ADD COLUMN IF NOT EXISTS last_login TIMESTAMP;
-			ALTER TABLE Role   ADD COLUMN IF NOT EXISTS is_system  BOOLEAN NOT NULL DEFAULT FALSE;
-			CREATE INDEX IF NOT EXISTS idx_user_role_id   ON "User"(role_id);
-			CREATE INDEX IF NOT EXISTS idx_user_is_active ON "User"(is_active);
-			CREATE INDEX IF NOT EXISTS idx_user_is_system ON "User"(is_system);
-		`);
 	},
 
 	async createDBIfNotExists(dbName: string) {

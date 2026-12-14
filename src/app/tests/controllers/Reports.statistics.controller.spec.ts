@@ -46,7 +46,6 @@ function lastPayload(res: MockResponse): any {
 describe("ReportsController — statistics", () => {
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
-		await dbHelper.ensureReportsSchema();
 	});
 
 	beforeEach(async () => {

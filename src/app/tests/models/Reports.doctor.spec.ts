@@ -243,7 +243,6 @@ describe("Reports — doctor report", () => {
 
 	beforeAll(async () => {
 		expect(process.env.NODE_ENV).toBe("test");
-		await dbHelper.ensureReportsSchema();
 	}, 120000);
 
 	beforeEach(async () => {
