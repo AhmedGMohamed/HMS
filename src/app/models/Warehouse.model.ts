@@ -15,9 +15,11 @@ export class WarehouseModel {
                     w.*,
                     COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
                     COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value
+                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value,
+                    COALESCE(COUNT(DISTINCT mss.shipment_id), 0) as total_medical_supply_shipments
                 FROM Warehouse w
                 LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
+                LEFT JOIN MedicalSupplyShipment mss ON w.warehouse_id = mss.warehouse_id
                 GROUP BY w.warehouse_id, w.name, w.location
                 ORDER BY w.name;
             `;
@@ -37,9 +39,11 @@ export class WarehouseModel {
                     w.*,
                     COALESCE(COUNT(DISTINCT ds.shipment_id), 0) as total_shipments,
                     COALESCE(COUNT(DISTINCT ds.drug_id), 0) as total_drugs,
-                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value
+                    COALESCE(SUM(ds.quantity * ds.buy_price), 0) as total_stock_value,
+                    COALESCE(COUNT(DISTINCT mss.shipment_id), 0) as total_medical_supply_shipments
                 FROM Warehouse w
                 LEFT JOIN DrugShipment ds ON w.warehouse_id = ds.warehouse_id
+                LEFT JOIN MedicalSupplyShipment mss ON w.warehouse_id = mss.warehouse_id
                 WHERE w.warehouse_id = $1
                 GROUP BY w.warehouse_id, w.name, w.location;
             `;
@@ -143,8 +147,8 @@ export class WarehouseModel {
                     ds.received_date,
                     dc.unit_conversion,
                     CASE 
-                        WHEN ds.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
                         WHEN ds.expiry_date <= CURRENT_DATE THEN 'expired'
+                        WHEN ds.expiry_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'warning'
                         ELSE 'ok'
                     END as expiry_status
                 FROM DrugShipment ds

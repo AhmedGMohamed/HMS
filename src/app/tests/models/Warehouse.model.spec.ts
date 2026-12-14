@@ -1,4 +1,5 @@
 import warehouseModel from "../../models/Warehouse.model.js";
+import { query } from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 (process.env.NODE_ENV === "test" ? describe : xdescribe)("WarehouseModel", () => {
@@ -26,6 +27,8 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(Number(main.total_shipments)).toBe(1);
 			expect(Number(main.total_drugs)).toBe(1);
 			expect(Number(main.total_stock_value)).toBeCloseTo(5, 2); // 10 * 0.50
+			// Additive metric: syringe shipment lives in Main Warehouse.
+			expect(Number(main.total_medical_supply_shipments)).toBe(1);
 			const emergency = rows.find(
 				(r) =>
 					r.warehouse_id ===
@@ -34,6 +37,8 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(Number(emergency.total_shipments)).toBe(2);
 			expect(Number(emergency.total_drugs)).toBe(2);
 			expect(Number(emergency.total_stock_value)).toBeCloseTo(12500.75, 2); // 500*25 + 1*0.75
+			// Additive metric: eye-drops shipment lives in Emergency Storage.
+			expect(Number(emergency.total_medical_supply_shipments)).toBe(1);
 		});
 	});
 
@@ -46,6 +51,7 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(warehouse).not.toBeNull();
 			expect(warehouse!.name).toBe("Main Warehouse");
 			expect(Number(warehouse!.total_shipments)).toBe(1);
+			expect(Number(warehouse!.total_medical_supply_shipments)).toBe(1);
 		});
 
 		it("should return null for an unknown warehouse", async () => {
@@ -148,6 +154,40 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(emergency[0].drug_name).toBe("Paracetamol");
 			expect(emergency[1].drug_name).toBe("Insulin");
 			expect(emergency.every((r) => r.expiry_status === "ok")).toBeTrue();
+		});
+
+		it("should classify shipments as expired, warning and ok by expiry date", async () => {
+			const insertShipment = async (expiryOffsetDays: number) => {
+				const { rows } = await query(
+					`INSERT INTO DrugShipment (
+						drug_id, warehouse_id, buy_quantity, quantity, buy_price, expiry_date, created_by_user_id
+					) VALUES ($1, $2, 3, 3, 1.00, CURRENT_DATE + $3::int, $4)
+					RETURNING shipment_id`,
+					[
+						insertedData.drugCards.paracetamol.drug_id,
+						insertedData.warehouses.mainWarehouse.warehouse_id,
+						expiryOffsetDays,
+						insertedData.users.admin.user_id
+					]
+				);
+				return rows[0].shipment_id as number;
+			};
+			const warningId = await insertShipment(10);
+			const expiredId = await insertShipment(-1);
+
+			const inventory = await warehouseModel.getWarehouseInventory(
+				insertedData.warehouses.mainWarehouse.warehouse_id
+			);
+			const byId = new Map(inventory.map((r) => [r.shipment_id, r]));
+			// Seeded paracetamolMain shipment expires in ~1 year.
+			expect(
+				byId.get(
+					insertedData.drugShipments.paracetamolMainWarehouse
+						.shipment_id
+				)!.expiry_status
+			).toBe("ok");
+			expect(byId.get(warningId)!.expiry_status).toBe("warning");
+			expect(byId.get(expiredId)!.expiry_status).toBe("expired");
 		});
 	});
 
