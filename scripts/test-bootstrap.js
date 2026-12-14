@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import pg from "pg";
 
 // Repo root resolved from this file's URL — never depend on cwd.
 const rootDir = path.resolve(
@@ -65,6 +66,46 @@ if (!targetDb || !isAllowedTestDb) {
 			`Set DB_NAME_TEST to the test database (e.g. HMS_test) and retry.`,
 	);
 	process.exit(1);
+}
+
+// Create the test database if it does not exist yet. This runs only
+// AFTER the refuse-guard above, so a production-named database can
+// never be created (or migrated) by this script. TEMPLATE template0
+// is deliberate: template0 is always pristine, whereas a plain
+// CREATE DATABASE clones template1 — whose catalog can be damaged
+// on a given machine (verified: this host's template1 returns
+// "operator does not exist: name = unknown", which breaks the
+// migrations_state parameter query db-migrate issues first).
+// Identifiers cannot be bound parameters, so the (guard-confined)
+// name is quote-escaped by doubling embedded double-quotes.
+const adminPool = new pg.Pool({
+	user: process.env.DB_USER_TEST,
+	host: process.env.DB_HOST_TEST,
+	password: process.env.DB_PASSWORD_TEST,
+	port: process.env.DB_PORT_TEST || "5432",
+	database: "postgres",
+});
+try {
+	const { rows } = await adminPool.query(
+		"SELECT 1 FROM pg_database WHERE datname = $1",
+		[targetDb],
+	);
+	if (rows.length === 0) {
+		console.log(
+			`test bootstrap: database "${targetDb}" not found — creating (template0)`,
+		);
+		await adminPool.query(
+			`CREATE DATABASE "${targetDb.replaceAll('"', '""')}" TEMPLATE template0`,
+		);
+		console.log(`test bootstrap: created database "${targetDb}"`);
+	}
+} catch (error) {
+	console.error(
+		`test-bootstrap: failed to ensure test database "${targetDb}" exists: ${error.message}`,
+	);
+	process.exit(1);
+} finally {
+	await adminPool.end();
 }
 
 const migrationsDir = path.join(rootDir, "src", "app", "migrations");
