@@ -449,6 +449,13 @@ The packaged client is a thin shell around the remote web app:
 
 ### Backend — Jasmine (84 spec files)
 
+**Test-suite quick start:**
+
+1. **Create the test database** — it must already exist and is never auto-created: `CREATE DATABASE "HMS_test";`
+2. **Set the test environment** in `src/app/.env`: `DB_USER_TEST` / `DB_HOST_TEST` / `DB_NAME_TEST` / `DB_PASSWORD_TEST` (plus `JWT_SECRET` and `NODE_ENV`).
+3. **Build** — `npm run build` (Jasmine reads the compiled specs from `dist-electron/app/tests`).
+4. **Test** — `npm test` (auto-runs `test:bootstrap` → migrations up-only behind the refuse-guarded naming check, then the suite with `NODE_ENV=test` pinned for both processes).
+
 ```bash
 npm run build   # compile specs into dist-electron/app/tests
 npm test        # test bootstrap (migrations) + jasmine

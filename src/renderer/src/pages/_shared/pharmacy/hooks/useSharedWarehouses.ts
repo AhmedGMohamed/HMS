@@ -62,6 +62,9 @@ export function useSharedWarehouses(): UseWarehousesResult {
             totalShipments: Number(w.totalShipments ?? 0),
             totalDrugs: Number(w.totalDrugs ?? 0),
             totalStockValue: Number(w.totalStockValue ?? 0),
+            totalMedicalSupplyShipments: Number(
+              w.totalMedicalSupplyShipments ?? 0
+            ),
           }))
         )
       })

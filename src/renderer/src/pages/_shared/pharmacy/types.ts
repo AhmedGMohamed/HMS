@@ -295,6 +295,7 @@ export interface WarehouseWithStats extends Warehouse {
   totalShipments: number
   totalDrugs: number
   totalStockValue: number
+  totalMedicalSupplyShipments: number
 }
 
 export interface CreateWarehousePayload {

@@ -100,6 +100,9 @@ export function SuppliesWarehousesPanel({
                 <TableHead scope="col" className="p-2 h-12 text-end">
                   {t("medicalSupplies.table.totalShipments")}
                 </TableHead>
+                <TableHead scope="col" className="p-2 h-12 text-end">
+                  {t("medicalSupplies.table.medicalSupplyShipments")}
+                </TableHead>
                 <TableHead scope="col" className="p-2 h-12 text-end" />
               </TableRow>
             </TableHeader>
@@ -117,13 +120,16 @@ export function SuppliesWarehousesPanel({
                       <Skeleton className="h-4 w-12" />
                     </TableCell>
                     <TableCell className="p-2 h-12">
+                      <Skeleton className="h-4 w-12" />
+                    </TableCell>
+                    <TableCell className="p-2 h-12">
                       <Skeleton className="h-4 w-24" />
                     </TableCell>
                   </TableRow>
                 ))
               ) : warehouses.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={4} className="h-32 p-0 align-middle">
+                  <TableCell colSpan={5} className="h-32 p-0 align-middle">
                     <EmptyState
                       title={t("medicalSupplies.warehouses.noWarehousesTitle")}
                       description={t("medicalSupplies.warehouses.noWarehouses")}
@@ -150,6 +156,9 @@ export function SuppliesWarehousesPanel({
                     </TableCell>
                     <TableCell className="p-2 h-12 text-end tabular-nums">
                       {formatNumber(w.totalShipments)}
+                    </TableCell>
+                    <TableCell className="p-2 h-12 text-end tabular-nums">
+                      {formatNumber(w.totalMedicalSupplyShipments)}
                     </TableCell>
                     <TableCell className="p-2 h-12 text-end">
                       <div className="flex items-center justify-end gap-1">

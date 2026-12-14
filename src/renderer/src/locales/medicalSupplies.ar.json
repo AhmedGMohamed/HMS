@@ -75,7 +75,8 @@
       "nearestExpiry": "أقرب انتهاء",
       "warehouseName": "اسم المستودع",
       "location": "الموقع",
-      "totalShipments": "إجمالي الشحنات"
+      "totalShipments": "إجمالي الشحنات",
+      "medicalSupplyShipments": "شحنات المستلزمات الطبية"
     },
     "actions": {
       "expand": "توسيع الشحنات",

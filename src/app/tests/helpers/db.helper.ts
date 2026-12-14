@@ -1888,8 +1888,12 @@ export const dbHelper = {
 		let lastError: unknown;
 		for (let attempt = 1; attempt <= 3; attempt++) {
 			try {
+				// SET lock_timeout in the same multi-statement batch so a
+				// blocked TRUNCATE errors 55P03 after 3s and hits the
+				// retry below instead of waiting silently (and
+				// unboundedly) behind a lingering transaction.
 				await query(
-					`TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
+					`SET lock_timeout TO '3s'; TRUNCATE ${CLEAR_DATABASE_TABLES.join(", ")} CASCADE`
 				);
 				return;
 			} catch (error) {

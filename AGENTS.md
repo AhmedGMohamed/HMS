@@ -16,7 +16,7 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 - `npm run dev:e` — Runs Electron via `electron .` (resolves through `package.json` `main`). Requires a build first.
 - `npm run dev:te` — Builds, then runs Electron.
 - `npm run dist` — Builds and packages the Electron client for Windows x64 (MSI) via `electron-builder`.
-- `npm run test` — Runs the jasmine backend suite. **Must** run with `NODE_ENV=test` so the `_TEST` pool is selected.
+- `npm run test` — Runs the jasmine backend suite (test bootstrap migrations first, then jasmine). `NODE_ENV=test` is pinned automatically by the script (`cross-env`, for both the bootstrap and jasmine processes) so the `_TEST` pool is selected — no manual env setting needed.
 - `npm run build:t` — Build + backend tests.
 - `npm run build:renderer` — Vite build of the React renderer (→ `dist-electron/app/renderer`).
 - `npm run build:app` — Compiles the Electron main process and the server (`tsc --project ./src/electron/tsconfig.json` → `dist-electron/electron`, chained with `tsc --project ./src/app/tsconfig.json` → `dist-electron/app`), then copies `src/app/migrations` → `dist-electron/app/migrations` (`node scripts/copy-migrations.js`, after the server tsc step).
@@ -36,15 +36,16 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 
 ## Architecture
 
-- **Server entry:** `src/app/index.ts` — Express app, API routes, health endpoints, static SPA serving, cron jobs.
+- **Server entry:** `src/app/index.ts` — thin bootstrapper only: env load, prod DB creation if missing, `ensureAdminSchema()`, `createApp()`, explicit cron `.start()`, `listen`. Express assembly (middleware, dual health routes, API mounting, JSON 404 for unknown `/api/*` paths, SPA fallback) lives in `src/app/app.ts` (`createApp()`).
 - **Electron entry:** `src/electron/main.ts` — loads `config.html` or the configured remote `serverUrl`. The MSI does not bundle the Express server.
 - **Renderer:** React 19 + Vite 8 + Tailwind v4 + shadcn/Radix under `src/renderer/`. Entry: `src/renderer/src/main.tsx`; routes: `src/renderer/src/App.tsx`.
 - **API routes:** `src/app/routes/api.routes.ts` mounts all `/api/*` sub-routers.
-- **SPA serving:** `src/app/index.ts` serves `dist-electron/app/renderer` with an Express 5 catch-all. Unknown `/api/*` paths return JSON 404 before the SPA fallback.
+- **SPA serving:** `src/app/app.ts` (`createApp()`; `index.ts` only calls `createApp()`) serves `dist-electron/app/renderer` with an Express 5 catch-all. Unknown `/api/*` paths return JSON 404 before the SPA fallback.
 - **Database:** `src/app/models/database/connection.ts` uses a `pg` Pool, with separate env vars for test vs default environments. `NODE_ENV` of `test`, `dev`, **or** `development` selects the `_TEST` credentials pool; anything else uses the default pool. The bootstrap pool used for DB creation always uses non-`_TEST` credentials.
 - **Transactions:** Use the `withTransaction` helper from `src/app/models/database/connection.ts` (dedicated client) — never emulate transactions with `query("BEGIN")` on the pooled `query()` (leaks transaction state across pool clients).
+- **Cron:** importing `EmployeePaymentCron` or calling `createApp()` starts NO cron timers; the server starts jobs explicitly via `.start()` in `index.ts` (supertest-safe by design).
 - **Backend models:** `src/app/models`.
-- **Schema/Seeds:** Authoritative DDL lives in `src/app/utils/setUpDatabase.ts`. `src/app/tests/helpers/db.helper.ts` delegates bootstrap to `initAppDB()` from `setUpDatabase` and contains a drifted legacy DDL copy — editing that stale copy has no effect. Schema changes live in `src/app/migrations/` — 50 granular db-migrate pairs (`--sql-file` layout: `<ts>-<name>.js` CJS loader per pair, `sqls/<ts>-<name>-up.sql`/`-down.sql`, `{"type":"commonjs"}` marker package.json in both `src/app/migrations/` and `src/app/migrations/sqls/`) created via `npm run migrate:create -- <name> --sql-file`; NEVER hand-edit or rename the CJS loaders; edit only the `.sql` pair. Dual source of truth: `setUpDatabase.ts` (fresh DBs) and migrations (existing DBs) must be kept in sync.
+- **Schema/Seeds:** Authoritative DDL lives in `src/app/utils/setUpDatabase.ts`. `src/app/tests/helpers/db.helper.ts` delegates bootstrap to `initAppDB()` from `setUpDatabase`. Schema changes live in `src/app/migrations/` — 50 granular db-migrate pairs (`--sql-file` layout: `<ts>-<name>.js` CJS loader per pair, `sqls/<ts>-<name>-up.sql`/`-down.sql`, `{"type":"commonjs"}` marker package.json in both `src/app/migrations/` and `src/app/migrations/sqls/`) created via `npm run migrate:create -- <name> --sql-file`; NEVER hand-edit or rename the CJS loaders; edit only the `.sql` pair. Dual source of truth: `setUpDatabase.ts` (fresh DBs) and migrations (existing DBs) must be kept in sync.
 - **Migrations config:** Root `database.json` is the db-migrate config (`{"ENV":...}` interpolation; the `"default"` env is a pointer to `"dev"` — do not pass `--env default`).
 - **Migrations runner:** `scripts/db-migrate.js` wraps the CLI (ESM; dotenv loads `src/app/.env` with root `.env` fallback, shell env wins; fail-fast validation of required `DB_*`/`DB_*_TEST` vars + integer port check before spawning; `NODE_ENV` `test`/`dev`/`development` → `--env test`, otherwise `--env dev`). It uses `src/app/migrations` and falls back to `dist-electron/app/migrations` (copied by `build:app` via `scripts/copy-migrations.js`) when the src dir is absent. Deployment assumption: repo-root-shaped bundle (`scripts/`, `database.json`, `node_modules` at root beside `dist-electron/`) — the copy step ships the migrations payload only.
 - **Migrations are destructive downward:** `migrate:down`/`migrate:reset` are DESTRUCTIVE (down migrations DROP without CASCADE, seed down deletes rows) — prefer `migrate:status` first.
@@ -109,7 +110,8 @@ Repository: Hospital Management System (HMS) — Electron client + Express/Postg
 | `npm run dist` | Build + package Windows MSI |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Type-check renderer and server |
-| `npm run test` | Run jasmine backend suite — **must** run with `NODE_ENV=test` so the `_TEST` pool is selected |
+| `npm run test` | Run jasmine backend suite (`NODE_ENV=test` pinned automatically via `cross-env` for both bootstrap and jasmine — no manual env needed) |
+| `npm run test:bootstrap` | Apply pending migrations to the test DB (up-only; refuse-guarded on `DB_NAME_TEST` naming); chained automatically before jasmine by `npm test` |
 | `npm run test:renderer` | Run renderer Vitest suite |
 | `npm run check-i18n` | Check renderer translation keys |
 | `npm run check-i18n:renderer` | Exact duplicate alias of `check-i18n` |
