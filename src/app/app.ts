@@ -32,7 +32,7 @@ export function createApp() {
 			status: "ok",
 			timestamp: new Date().toISOString(),
 			service: "Hospital Management System",
-			version: "0.4.04"
+			version: "0.5.2"
 		});
 	};
 
