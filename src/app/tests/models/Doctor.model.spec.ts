@@ -188,6 +188,26 @@ describe("DoctorModel", () => {
 		});
 	});
 
+	describe("searchDoctorsByName", () => {
+		it("should find doctors by partial name with doctor fields joined", async () => {
+			const sarah = await DoctorModel.searchDoctorsByName("Sarah");
+			expect(sarah.length).toBe(1);
+			expect(sarah[0].name).toBe("Dr. Sarah Johnson");
+			expect(sarah[0].doctor_type).toBe("referring");
+			expect(Number(sarah[0].referral_bonus)).toBe(50);
+
+			const smith = await DoctorModel.searchDoctorsByName("Smith");
+			expect(smith.length).toBe(1);
+			expect(smith[0].name).toBe("Dr. John Smith");
+			expect(smith[0].doctor_type).toBe("attending");
+			expect(Number(smith[0].daily_pay)).toBe(500);
+		});
+
+		it("should return an empty array when no doctor matches", async () => {
+			expect(await DoctorModel.searchDoctorsByName("Nobody")).toEqual([]);
+		});
+	});
+
 	describe("deleteDoctor", () => {
 		it("should delete a freshly created doctor from both tables", async () => {
 			const created = await DoctorModel.createDoctor(

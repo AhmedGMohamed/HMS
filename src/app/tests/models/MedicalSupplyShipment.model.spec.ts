@@ -152,4 +152,71 @@ describe("MedicalSupplyShipmentModel", () => {
 			expect(stillThere.shipment_id).toBe(shipmentId);
 		});
 	});
+
+	describe("getAllShipments", () => {
+		it("should return seeded shipments with names joined and empty prices", async () => {
+			const rows = await shipmentModel.getAllShipments();
+
+			expect(rows.length).toBe(2);
+			const syringe = rows.find(
+				(r) => r.supply_name === "Disposable Syringe 5ml"
+			)!;
+			expect(syringe.warehouse_name).toBe("Main Warehouse");
+			expect(syringe.prices).toEqual([]);
+			const eyeDrops = rows.find(
+				(r) => r.supply_name === "Eye Drops 10ml"
+			)!;
+			expect(eyeDrops.warehouse_name).toBe("Emergency Storage");
+		});
+	});
+
+	describe("getShipmentById", () => {
+		it("should return a seeded shipment and reject unknown ids", async () => {
+			const shipmentId =
+				insertedData.medicalSupplyShipments.syringeMainWarehouse
+					.shipment_id;
+
+			const found = await shipmentModel.getShipmentById(shipmentId);
+			expect(found.shipment_id).toBe(shipmentId);
+			expect(found.supply_name).toBe("Disposable Syringe 5ml");
+			expect(found.warehouse_name).toBe("Main Warehouse");
+			expect(found.prices).toEqual([]);
+
+			await expectAsync(
+				shipmentModel.getShipmentById(999999)
+			).toBeRejectedWithError("Shipment not found");
+		});
+	});
+
+	describe("getShipmentsBySupply", () => {
+		it("should return shipments for one supply with prices attached", async () => {
+			const rows = await shipmentModel.getShipmentsBySupply(
+				insertedData.medicalSupplies.eyeDrops.supply_id
+			);
+
+			expect(rows.length).toBe(1);
+			expect(rows[0].shipment_id).toBe(
+				insertedData.medicalSupplyShipments.eyeDropsEmergencyWarehouse
+					.shipment_id
+			);
+			expect(rows[0].warehouse_name).toBe("Emergency Storage");
+			expect(rows[0].prices).toEqual([]);
+		});
+	});
+
+	describe("getShipmentsByWarehouse", () => {
+		it("should return shipments housed in one warehouse with supply names", async () => {
+			const main = await shipmentModel.getShipmentsByWarehouse(
+				insertedData.warehouses.mainWarehouse.warehouse_id
+			);
+			expect(main.length).toBe(1);
+			expect(main[0].supply_name).toBe("Disposable Syringe 5ml");
+
+			const emergency = await shipmentModel.getShipmentsByWarehouse(
+				insertedData.warehouses.emergencyStorage.warehouse_id
+			);
+			expect(emergency.length).toBe(1);
+			expect(emergency[0].supply_name).toBe("Eye Drops 10ml");
+		});
+	});
 });

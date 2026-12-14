@@ -110,4 +110,123 @@ describe("MedicalSupplyUsageModel", () => {
 			expect(await idleInTransactionCount()).toBe(0);
 		});
 	});
+
+	describe("getAllMedicalSupplyUsages / getMedicalSupplyUsageById", () => {
+		it("should list usages with supply and patient names and fetch by id", async () => {
+			const created = await usageModel.createMedicalSupplyUsage(
+				createUsageData(),
+				insertedData.users.admin.user_id
+			);
+
+			const all = await usageModel.getAllMedicalSupplyUsages();
+			expect(all.length).toBe(1);
+			expect(all[0].supply_name).toBe("Disposable Syringe 5ml");
+			expect(all[0].patient_name).toBe("John Patient");
+
+			const byId = await usageModel.getMedicalSupplyUsageById(
+				created.usage_id
+			);
+			expect(byId!.usage_id).toBe(created.usage_id);
+			expect(byId!.supply_name).toBe("Disposable Syringe 5ml");
+
+			expect(await usageModel.getMedicalSupplyUsageById(999999)).toBeNull();
+		});
+	});
+
+	describe("getPendingAdministrations", () => {
+		it("should include due obligatory usages and exclude non-obligatory ones", async () => {
+			await usageModel.createMedicalSupplyUsage(
+				createUsageData(),
+				insertedData.users.admin.user_id
+			);
+			// Eye drops are not obligatory-continuous, so their usage is never pending.
+			await usageModel.createMedicalSupplyUsage(
+				{
+					patient_id: insertedData.patients.johnPatient.patient_id,
+					supply_id: insertedData.medicalSupplies.eyeDrops.supply_id,
+					patient_history_id:
+						insertedData.patientHistories.johnPatient.patient_history_id,
+					shipment_id:
+						insertedData.medicalSupplyShipments.eyeDropsEmergencyWarehouse
+							.shipment_id,
+					quantity: 1,
+					price: 4.0
+				},
+				insertedData.users.admin.user_id
+			);
+
+			const pending = await usageModel.getPendingAdministrations();
+			expect(pending.length).toBe(1);
+			expect(pending[0].supply_name).toBe("Disposable Syringe 5ml");
+			expect(pending[0].patient_name).toBe("John Patient");
+			expect(pending[0].next_administration).toBeDefined();
+		});
+	});
+
+	describe("getMedicalSupplyUsageHistory", () => {
+		it("should return history rows with filters applied", async () => {
+			await usageModel.createMedicalSupplyUsage(
+				createUsageData(),
+				insertedData.users.admin.user_id
+			);
+
+			const all = await usageModel.getMedicalSupplyUsageHistory({});
+			expect(all.total).toBe(1);
+			expect(all.rows[0].supply_name).toBe("Disposable Syringe 5ml");
+			expect(all.rows[0].initial_quantity).toBe(5);
+			expect(all.rows[0].remaining_quantity).toBe(5);
+			expect(all.rows[0].is_active).toBeTrue();
+			expect(all.rows[0].warehouse_name).toBe("Main Warehouse");
+			expect(all.rows[0].unit_price).toBe("12.50");
+
+			const byPatient = await usageModel.getMedicalSupplyUsageHistory({
+				patientId: insertedData.patients.johnPatient.patient_id
+			});
+			expect(byPatient.total).toBe(1);
+
+			const bySearch = await usageModel.getMedicalSupplyUsageHistory({
+				search: "Bob"
+			});
+			expect(bySearch.total).toBe(0);
+			expect(bySearch.rows).toEqual([]);
+		});
+	});
+
+	describe("getUsageSummary", () => {
+		it("should be zeroed with no usages", async () => {
+			const summary = await usageModel.getUsageSummary();
+			expect(summary).toEqual({
+				totalUnitsDispensedAllTime: 0,
+				totalUnitsDispensedLast30Days: 0,
+				activeUsagesCount: 0,
+				totalPatientsServed: 0
+			});
+		});
+
+		it("should aggregate dispensed units, patients and active usages", async () => {
+			await usageModel.createMedicalSupplyUsage(
+				createUsageData(),
+				insertedData.users.admin.user_id
+			);
+
+			const summary = await usageModel.getUsageSummary();
+			expect(summary.totalUnitsDispensedAllTime).toBe(5);
+			expect(summary.totalUnitsDispensedLast30Days).toBe(5);
+			expect(summary.activeUsagesCount).toBe(1);
+			expect(summary.totalPatientsServed).toBe(1);
+		});
+	});
+
+	describe("getAvailableShipments", () => {
+		it("should return in-stock shipments for the supply with warehouse joined", async () => {
+			const shipments = await usageModel.getAvailableShipments(
+				insertedData.medicalSupplies.disposableSyringe.supply_id
+			);
+
+			expect(shipments.length).toBe(1);
+			expect(shipments[0].warehouse_name).toBe("Main Warehouse");
+			expect(shipments[0].quantity).toBe(200);
+			expect(shipments[0].prices).toBeNull();
+		});
+	});
 });
