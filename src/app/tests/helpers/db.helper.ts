@@ -1,7 +1,6 @@
 import bcrypt from "bcryptjs";
 import {
 	query,
-	pgPool,
 	withTransaction,
 	executorFromClient,
 	type QueryExecutor
@@ -32,7 +31,6 @@ import {
 } from "../../utils/types/medicalSupplies.js";
 import { Warehouse } from "../../utils/types/warehouse.js";
 import overridePgDate from "../../utils/pgDateOverride.js";
-import { initDB as initAppDB } from "../../utils/setUpDatabase.js";
 
 // This jasmine CLI version ignores the `defaultTimeoutInterval` config
 // key in spec/support/jasmine.json (verified: specs still time out at
@@ -942,16 +940,6 @@ function getSeedPasswordHashes() {
 }
 
 export const dbHelper = {
-	async getUsers(): Promise<User[]> {
-		try {
-			const result = await query(`
-			SELECT * FROM "User";
-		`);
-			return result.rows;
-		} catch (error) {
-			throw error;
-		}
-	},
 	// Core System Tables
 	async seedRoles(exec: QueryExecutor = query): Promise<Role[]> {
 		// Specs address roles by name (`roles.admin`, `roles.system`, ...),
@@ -1924,23 +1912,5 @@ export const dbHelper = {
 	 */
 	async clearEmployeeClockIns() {
 		await query("DELETE FROM EmployeeClockIn");
-	},
-
-	async createDBIfNotExists(dbName: string) {
-		const result = await pgPool.query(
-			`SELECT datname FROM pg_catalog.pg_database WHERE datname = '${dbName}'`
-		);
-		if (result.rowCount === 0) {
-			console.log(`${dbName} database not found, creating it.`);
-			await pgPool.query(`CREATE DATABASE "${dbName}";`);
-			console.log(`created database ${dbName}`);
-			// Use the application's schema (see `setUpDatabase.initDB`).
-			// The drifted historical local copy was deleted (dead code:
-			// nothing referenced `dbHelper.initDB`).
-			console.log(await initAppDB());
-			console.log(`initialized database ${dbName}`);
-		} else {
-			console.log(`${dbName} database exists.`);
-		}
 	}
 };
