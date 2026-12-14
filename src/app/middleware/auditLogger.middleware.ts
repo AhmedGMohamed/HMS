@@ -207,7 +207,7 @@ export async function auditLogger(
 		},
 		DELETE: {
 			// Patient routes
-			"/api/patients/:id/services/:serviceId":
+			"/api/patients/:id/services/:activeServiceId":
 				"Remove service from patient",
 
 			// Service routes
@@ -293,8 +293,14 @@ function getUrlWithoutParams(
 					subPath.includes(params[`${paramKeys[lastAccessedKey]}`]) &&
 					lastAccessedKey < paramKeys.length
 				) {
+					// Emit the actual param name (":activeServiceId",
+					// ":patientId", ...) not a blanket ":id": collapsing
+					// every param to ":id" made multi-param description
+					// keys unreachable. Single-param routes are named
+					// "id" in the route map, so they are unaffected.
+					const placeholder = `:${paramKeys[lastAccessedKey]}`;
 					lastAccessedKey++;
-					return ":id";
+					return placeholder;
 				}
 				return subPath;
 			})

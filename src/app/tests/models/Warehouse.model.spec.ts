@@ -158,6 +158,33 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 	});
 
 	describe("deleteWarehouse", () => {
+		it("should reject deleting a warehouse that contains only medical-supply shipments", async () => {
+			const probe = await warehouseModel.createWarehouse({
+				name: "Supply Only Warehouse",
+				location: "Annex"
+			});
+			await query(
+				`INSERT INTO MedicalSupplyShipment (
+					supply_id, warehouse_id, buy_quantity, quantity, buy_price, expiry_date, created_by_user_id
+				) VALUES ($1, $2, 4, 4, 1.00, CURRENT_DATE + INTERVAL '1 year', $3)`,
+				[
+					insertedData.medicalSupplies.disposableSyringe.supply_id,
+					probe.warehouse_id,
+					insertedData.users.admin.user_id
+				]
+			);
+
+			await expectAsync(
+				warehouseModel.deleteWarehouse(probe.warehouse_id)
+			).toBeRejectedWithError(
+				"Cannot delete warehouse that contains shipments"
+			);
+
+			expect(
+				await warehouseModel.getWarehouseById(probe.warehouse_id)
+			).not.toBeNull();
+		});
+
 		it("should reject deleting a warehouse that contains shipments", async () => {
 			await expectAsync(
 				warehouseModel.deleteWarehouse(

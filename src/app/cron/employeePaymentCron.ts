@@ -839,9 +839,11 @@ class EmployeePaymentCron {
 			}
 
 			// extra_amount arrives from PG DECIMAL as a string ("0.00" is
-			// truthy), so coerce first: use extra_amount only when it is
-			// finite and > 0, otherwise fall back to per_patient_pay
-			// (also coerced; non-finite becomes 0).
+			// truthy), so coerce first. Both fields get the same finite
+			// rule (Number(...) + Number.isFinite): use extra_amount only
+			// when finite and > 0, otherwise fall back to the coerced
+			// per_patient_pay (non-finite becomes 0, negative passes
+			// through as the resolved rate).
 			const coercedExtraAmount = Number(staff.extra_amount);
 			const coercedPerPatientPay = Number(staff.per_patient_pay);
 			const percentageRate =
@@ -905,23 +907,34 @@ class EmployeePaymentCron {
 					payment,
 					associations
 				, exec);
+			} else {
+				// Resolved rate/payment is not positive (e.g. negative
+				// per_patient_pay): skip the payment insert but still
+				// fall through to mark-processed below — otherwise the
+				// hourly pass would reprocess this assignment forever.
+				console.log(
+					`Skipping dismissal commission for employee ${staff.employee_id}: resolved rate ${percentageRate} produced no positive payment — marking processed without payment`
+				);
+			}
 
-				// Mark this staff assignment as payment processed
-				await exec(
-					`UPDATE DailyStaffAssignment 
+			// Mark this staff assignment as payment processed. Runs on
+			// both paths (paid or skipped above): the staff query
+			// filters payment_processed = FALSE, so a skipped
+			// non-positive commission is never reprocessed hourly.
+			await exec(
+				`UPDATE DailyStaffAssignment 
                 	 SET payment_processed = TRUE 
                 	 WHERE employee_id = $1
 					 AND patient_id = $2
 					 AND work_date >= $3::date
 					 AND work_date <= $4::date`,
-					[
-						staff.employee_id,
-						patient_id,
-						admissionDate,
-						dischargeDate
-					]
-				);
-			}
+				[
+					staff.employee_id,
+					patient_id,
+					admissionDate,
+					dischargeDate
+				]
+			);
 		}
 	}
 

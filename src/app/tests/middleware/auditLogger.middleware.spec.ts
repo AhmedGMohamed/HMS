@@ -66,6 +66,22 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(rows[0].details.params).toEqual({ id: "123" });
 		});
 
+		it("should resolve the remove-service description via :activeServiceId (not Unknown)", async () => {
+			await run(
+				makeReq({
+					method: "DELETE",
+					originalUrl: "/api/patients/5/services/77",
+					params: { id: "5", activeServiceId: "77" }
+				})
+			);
+
+			const rows = await AuditLogModel.getAllAuditLogs();
+			expect(rows.length).toBe(1);
+			expect(rows[0].details.description).toBe(
+				"Remove service from patient"
+			);
+		});
+
 		it("should log POST actions as Create and capture the body", async () => {
 			await run(
 				makeReq({

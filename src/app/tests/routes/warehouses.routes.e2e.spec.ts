@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { createApp } from "../../app.js";
+import AuditLogModel from "../../models/AuditLog.model.js";
 import { query } from "../../models/database/connection.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
@@ -220,6 +221,28 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 				)
 			);
 			expect(denied.status).toBe(403);
+		});
+
+		it("writes audit rows for the four separated inventory/shipments routes", async () => {
+			const warehouseId = data.warehouses.mainWarehouse.warehouse_id;
+			const urls = [
+				`/api/warehouse/${warehouseId}/inventory/drugs`,
+				`/api/warehouse/${warehouseId}/inventory/medical-supplies`,
+				`/api/warehouse/${warehouseId}/shipments/drugs`,
+				`/api/warehouse/${warehouseId}/shipments/medical-supplies`
+			];
+			for (const url of urls) {
+				const res = await pharmacy(request(app).get(url));
+				expect(res.status).toBe(200);
+			}
+
+			const rows = await AuditLogModel.getAllAuditLogs();
+			const theirs = rows.filter((r) =>
+				urls.includes(r.details.url as string)
+			);
+			expect(theirs.length).toBe(4);
+			expect(theirs.every((r) => r.action_type === "View")).toBeTrue();
+			expect(theirs.every((r) => r.username === "user")).toBeTrue();
 		});
 	}
 );

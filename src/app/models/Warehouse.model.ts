@@ -122,6 +122,21 @@ export class WarehouseModel {
 				);
 			}
 
+			// Mirror check for medical supplies: a warehouse holding
+			// only supply shipments gets the same friendly guard
+			// (controller maps this message to 400) instead of an FK
+			// violation 500.
+			const supplyShipmentCheck = await query(
+				"SELECT COUNT(*) as count FROM MedicalSupplyShipment WHERE warehouse_id = $1",
+				[warehouseId]
+			);
+
+			if (parseInt(supplyShipmentCheck.rows[0].count) > 0) {
+				throw new Error(
+					"Cannot delete warehouse that contains shipments"
+				);
+			}
+
 			const sql =
 				"DELETE FROM Warehouse WHERE warehouse_id = $1 RETURNING *;";
 			const result = await query(sql, [warehouseId]);

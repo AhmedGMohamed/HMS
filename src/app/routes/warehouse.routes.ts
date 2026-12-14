@@ -51,21 +51,25 @@ router.delete(
 // are never mixed in one result set).
 router.get(
 	"/:id/inventory/drugs",
+	auditLogger,
 	warehouseController.getWarehouseInventory.bind(warehouseController)
 );
 
 router.get(
 	"/:id/inventory/medical-supplies",
+	auditLogger,
 	warehouseController.getWarehouseMedicalSupplyInventory.bind(warehouseController)
 );
 
 router.get(
 	"/:id/shipments/drugs",
+	auditLogger,
 	warehouseController.getWarehouseShipments.bind(warehouseController)
 );
 
 router.get(
 	"/:id/shipments/medical-supplies",
+	auditLogger,
 	warehouseController.getWarehouseMedicalSupplyShipments.bind(warehouseController)
 );
 
