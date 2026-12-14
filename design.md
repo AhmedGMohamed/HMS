@@ -69,7 +69,7 @@ The renderer is currently being migrated. This captures the pre-migration baseli
 
 A palette purpose-built for hospital software: **trust** (deep ocean blue), **care** (teal), and a **neutral paper** workspace. The brand family stays blue + teal; surfaces are deliberately neutral so selection tints and status colors carry meaning. Low saturation reduces eye strain during long clinical shifts; color is reserved for semantics — never decoration.
 
-**Implementation:** Colors are declared once as plain CSS variables in `:root` inside `src/renderer/src/index.css`, then bridged into Tailwind v4's utility namespace through `@theme inline` (see §11.2). shadcn's semantic variables (`--background`, `--primary`, `--accent`, …) point at those same values, so there is no second source of truth and no HSL/oklch drift.
+**Implementation:** Colors are declared once as plain CSS variables in `:root` inside `src/renderer/src/index.css`, then bridged into Tailwind v4's utility namespace through `@theme inline` (see §11.2). shadcn's semantic variables (`--background`, `--primary`, `--accent`, …) point at those same values, so there is no second source of truth and no HSL/oklch drift. The color system was implemented per the color-theme redesign plan, now archived at `.opencode/plans/color_theme_redesign_plan.md`; the source of truth for the implemented contract remains this section and `src/renderer/src/index.css`.
 
 #### 4.1.1 Primitive palette (source of truth)
 
@@ -305,7 +305,7 @@ An OLED-oriented alternative for users who want a genuinely black workspace. It 
 | `muted-foreground` (#A6B8CB) on `muted` (#0D141B) | 9.1 : 1 | AAA |
 | `disabled` (#5C6E7D) on `surface` | 3.7 : 1 | Exempt (inactive component) |
 
-- **Black is the point.** `#000000` removes the lift of the navy theme for OLED displays and dark rooms. Surfaces step up only a few luminance points (`#070B0D`, `#0C1215`) so cards and sheets still separate from the canvas.
+- **Black is the point.** `#000000` removes the lift of the navy theme for OLED displays and dark rooms. Surfaces step up only a few luminance points (`#070B0F`, `#0C1218`) so cards and sheets still separate from the canvas.
 - **Sky-blue primary, deeper blue secondary.** `#38BDF8` is the clinical instrument accent; `#60A5FA` carries secondary actions. Both stay in the blue family, so the theme reads as one deliberate monochrome rather than a mixed palette.
 - **Blue-tinted neutrals.** Text, borders, and muted surfaces carry a faint blue cast (`#E8F2FA`, `#A6B8CB`, `#1A2732`) so the theme feels intentional rather than grayscale.
 - **Status meaning is stable.** Success/warning/danger keep the same hue family as the navy theme; only the green step shifts. A red badge means the same thing in both dark variants.
@@ -561,6 +561,7 @@ Mapped to shadcn `<Button>` variants. Default size is `h-9` (36px); `size="lg"` 
 - **Sonner is for non-blocking notifications only.** All destructive, irreversible, or blocking decisions use `<AlertDialog>` (always modal, requires explicit confirmation).
 - For "Undo delete" patterns, action toasts expose a visible `Undo` button that remains until the toast auto-dismisses; after dismissal the action is permanent.
 - `aria-live="polite"` (Sonner default) handles screen-reader announcement — non-confirmation toasts never steal focus.
+- **Known limitation (tracked follow-up):** toasts do not yet follow the app theme — `main.tsx` mounts Sonner's `Toaster` with no `theme` prop (OS/system detection), and the `components/ui/sonner.tsx` wrapper sources `useTheme` from `next-themes` rather than the app's theme provider, with `true-dark` unhandled. Fix: source `useTheme` from `@/components/theme-provider` and map `true-dark` → `dark` for Sonner.
 
 ### 6.7 Icons (Lucide React)
 
