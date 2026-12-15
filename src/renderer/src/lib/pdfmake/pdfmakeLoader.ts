@@ -8,10 +8,10 @@
  *                            `_global.pdfMake.addVirtualFileSystem(vfs)` if
  *                            `pdfMake` is reachable on the global.
  *
- * For the renderer (Vite + Electron Chromium), `package.json#browser`
- * field already points at `build/pdfmake.js`, so a bare
- * `import("@digicole/pdfmake-rtl")` is sufficient. We then read back
- * `window.pdfMake` — the UMD wrapper sets it during evaluation.
+ * For the renderer (Vite + Electron Chromium), the explicit URL
+ * import of `build/pdfmake.js` is required — the HMS patch-package
+ * patch covers only that file; a bare import resolves the unpatched
+ * Node entry. We then read back `window.pdfMake` (set by the UMD wrapper).
  *
  * Vite's `optimizeDeps.esbuildOptions` is configured in
  * `vite.config.ts` to recognise `pdfmake` as a CJS dependency which
@@ -58,6 +58,15 @@ export function loadPdfMake(): Promise<PdfMake> {
     /* 1. Import the browser UMD bundle (sets window.pdfMake as a
           side-effect). The Vite-resolved URL lands on
           `build/pdfmake.js` per the package's `browser` field. */
+    /* RTL digit-order and RTL line word-order fixes for Arabic PDFs
+       ship via patch-package on this UMD bundle — see
+       patches/@digicole+pdfmake-rtl+1.2.0.patch. The patch covers ONLY
+       build/pdfmake.js (the explicit URL imported below); a bare
+       "@digicole/pdfmake-rtl" import would resolve the UNPATCHED Node
+       entry (index.js), so keep the explicit URL import. Full npm
+       installs are required: postinstall runs patch-package
+       (--ignore-scripts installs skip the patch and the
+       pdfmakePatch.spec.ts guard fails). */
     await import(
       /* @vite-ignore */
       "@digicole/pdfmake-rtl/build/pdfmake.js"
@@ -74,7 +83,6 @@ export function loadPdfMake(): Promise<PdfMake> {
     )
 
     const pdfMake = typeof window !== "undefined" ? window.pdfMake : undefined
-    console.log(pdfMake)
     if (!pdfMake) {
       throw new Error(
         "[patients/pdfmake] window.pdfMake did not register after UMD load."

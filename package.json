@@ -7,6 +7,7 @@
 	"author": "Ahmed G. Mohamed",
 	"scripts": {
 		"test": "cross-env NODE_ENV=test node scripts/test-bootstrap.js && cross-env NODE_ENV=test jasmine",
+		"postinstall": "patch-package --error-on-fail --error-on-warn",
 		"test:bootstrap": "cross-env NODE_ENV=test node scripts/test-bootstrap.js",
 		"test:renderer": "vitest run --config src/renderer/vitest.config.ts",
 		"dev:e": "electron .",
@@ -36,7 +37,7 @@
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.6.0",
-		"@digicole/pdfmake-rtl": "^1.2.0",
+		"@digicole/pdfmake-rtl": "1.2.0",
 		"@fontsource-variable/inter": "^5.2.8",
 		"@fontsource/jetbrains-mono": "^5.2.8",
 		"@fontsource/noto-sans-arabic": "^5.2.10",
@@ -114,6 +115,7 @@
 		"jasmine-ts": "^0.4.0",
 		"jsdom": "^25.0.0",
 		"nodemon": "^3.1.9",
+		"patch-package": "^8.0.1",
 		"prettier": "^3.8.4",
 		"prettier-plugin-tailwindcss": "^0.8.0",
 		"supertest": "^7.3.2",

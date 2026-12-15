@@ -1,0 +1,155 @@
+diff --git a/node_modules/@digicole/pdfmake-rtl/build/pdfmake.js b/node_modules/@digicole/pdfmake-rtl/build/pdfmake.js
+index 8b7e54d..ae325a7 100644
+--- a/node_modules/@digicole/pdfmake-rtl/build/pdfmake.js
++++ b/node_modules/@digicole/pdfmake-rtl/build/pdfmake.js
+@@ -20859,6 +20859,35 @@ function getStyleProperty(item, styleContextStack, property, defaultValue) {
+ 	}
+ }
+ 
++/**
++ * Patched (HMS): mirror ASCII and Arabic-Indic digit runs inside RTL text.
++ * FontKit performs no real BiDi: it reverses ALL glyphs of a chunk whose
++ * detected script is RTL. Pre-mirroring digit runs makes that glyph
++ * reversal restore the original digit order ("10,000" -> "000,01" -> "10,000").
++ * Runs include separators "," "." (ASCII) and U+066B/U+066C (Arabic
++ * decimal/thousands separators). Mirroring preserves glyph widths.
++ *
++ * Known limitations (accepted):
++ * - "/" is not part of a digit run, so glued slash dates mirror per
++ *   segment and the whole-chunk RTL reversal yields day-first visual
++ *   order ("2024/01/15" renders "15/01/2024"), matching Arabic reading
++ *   habits.
++ * - Watermark text bypasses the inline pipeline and is not mirrored.
++ * - Very long glued RTL tokens that hard-wrap mid-digit-run may split a
++ *   mirrored run across lines.
++ */
++function mirrorDigitRuns(text) {
++	if (!text || typeof text !== 'string') {
++		return text;
++	}
++	return text.replace(
++		/[0-9][0-9.,]*|[\u0660-\u0669][\u0660-\u0669\u066B\u066C]*/g,
++		function (run) {
++			return run.split('').reverse().join('');
++		}
++	);
++}
++
+ function measure(fontProvider, textArray, styleContextStack) {
+ 	var normalized = normalizeTextArray(textArray, styleContextStack);
+ 
+@@ -20910,6 +20939,11 @@ function measure(fontProvider, textArray, styleContextStack) {
+ 		item.text = rtlResult.text;
+ 		item.isRTL = rtlResult.isRTL;
+ 		item.direction = rtlResult.isRTL ? 'rtl' : 'ltr';
++		// Patched (HMS): mirror digit runs first so FontKit's whole-chunk
++		// RTL glyph reversal (no BiDi) restores their original order.
++		if (rtlResult.isRTL) {
++			item.text = mirrorDigitRuns(item.text);
++		}
+ 	
+ 
+ 		item.width = widthOfString(item.text, font, fontSize, characterSpacing, fontFeatures);
+@@ -49299,57 +49333,55 @@ ElementWriter.prototype.adjustRTLInlines = function (line, availableWidth) {
+ 	if (!line.inlines || line.inlines.length === 0) {
+ 		return;
+ 	}
+-
+-	// For RTL text, we need to reverse the visual order of inlines
+-	// and recalculate their positions from right to left
+-	var rtlInlines = [];
+-	var ltrInlines = [];
+-	var neutralInlines = [];
+-
+-	// Separate RTL, LTR, and neutral inlines
+-	line.inlines.forEach(function(inline) {
+-		if (inline.isRTL || inline.direction === 'rtl') {
+-			rtlInlines.push(inline);
+-		} else if (inline.direction === 'ltr') {
+-			ltrInlines.push(inline);
++	// Patched (HMS): BiDi-ish reordering for RTL lines. The original grouped
++	// ALL LTR/neutral inlines first, which pushed numbers/latin runs to the
++	// wrong end of RTL lines. Instead: split the line into maximal runs of
++	// consecutive RTL vs non-RTL chunks, place the runs in reverse order
++	// (RTL base direction), reverse inline order inside RTL runs, and KEEP
++	// inline order inside non-RTL runs so multi-word Latin phrases and
++	// multi-token numbers stay readable left-to-right. Punctuation-only
++	// chunks inherit the preceding run's direction. A line whose chunks are
++	// all RTL renders exactly as the original RTL inline reversal did.
++	var isRTLChunk = function (inline) {
++		return inline.isRTL || inline.direction === 'rtl';
++	};
++	// Pure punctuation/symbol chunks carry no directional characters
++	// (no Arabic, no Latin letters, no digits).
++	var isNeutralChunk = function (inline) {
++		var text = inline.text || '';
++		return (
++			!/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text) &&
++			!/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/.test(text) &&
++			!/[0-9\u0660-\u0669]/.test(text)
++		);
++	};
++	var runs = [];
++	line.inlines.forEach(function (inline) {
++		var rtl = isRTLChunk(inline);
++		if (!rtl && runs.length > 0 && isNeutralChunk(inline)) {
++			rtl = runs[runs.length - 1].rtl;
++		}
++		var last = runs[runs.length - 1];
++		if (last && last.rtl === rtl) {
++			last.items.push(inline);
+ 		} else {
+-			neutralInlines.push(inline);
++			runs.push({ rtl: rtl, items: [inline] });
+ 		}
+ 	});
+-
+-	// If we have RTL inlines, reverse their order and recalculate positions
+-	if (rtlInlines.length > 0) {
+-		// Reverse the order of RTL inlines for proper display
+-		rtlInlines.reverse();
+-
+-		// Recalculate x positions from right to left
+-		var currentX = 0;
+-		var reorderedInlines = [];
+-
+-		// Add LTR inlines first (if any)
+-		ltrInlines.forEach(function(inline) {
+-			inline.x = currentX;
+-			currentX += inline.width;
+-			reorderedInlines.push(inline);
+-		});
+-
+-		// Add neutral inlines
+-		neutralInlines.forEach(function(inline) {
+-			inline.x = currentX;
+-			currentX += inline.width;
+-			reorderedInlines.push(inline);
+-		});
+-
+-		// Add RTL inlines (already reversed)
+-		rtlInlines.forEach(function(inline) {
+-			inline.x = currentX;
+-			currentX += inline.width;
+-			reorderedInlines.push(inline);
+-		});
+-
+-		// Replace the line's inlines with the reordered ones
+-		line.inlines = reorderedInlines;
++	var reordered = [];
++	for (var i = runs.length - 1; i >= 0; i--) {
++		var items = runs[i].items;
++		if (runs[i].rtl) {
++			items = items.slice().reverse();
++		}
++		reordered = reordered.concat(items);
+ 	}
++	var currentX = 0;
++	reordered.forEach(function (inline) {
++		inline.x = currentX;
++		currentX += inline.width;
++	});
++	line.inlines = reordered;
+ };
+ 
+ function cloneLine(line) {
