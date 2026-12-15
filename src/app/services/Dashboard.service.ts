@@ -80,114 +80,90 @@ export class DashboardService {
 	}
 
 	private async getTodayRevenue(): Promise<number> {
-		const todayStart = new Date();
-		todayStart.setHours(0, 0, 0, 0);
-		const todayEnd = new Date();
-		todayEnd.setHours(23, 59, 59, 999);
-
 		const sql = `
 			SELECT 
 				COALESCE(
-					(SELECT SUM(paid_amount) FROM Bill WHERE updated_at >= $1 AND updated_at <= $2), 0
+					(SELECT SUM(paid_amount) FROM Bill WHERE updated_at >= CURRENT_DATE AND updated_at < CURRENT_DATE + INTERVAL '1 day'), 0
 				) + 
 				COALESCE(
 					(SELECT SUM(dt.quantity * dt.price) 
 					 FROM DrugTransaction dt 
-					 WHERE dt.timestamp >= $1 AND dt.timestamp <= $2 
+					 WHERE dt.timestamp >= CURRENT_DATE AND dt.timestamp < CURRENT_DATE + INTERVAL '1 day' 
 					 AND dt.transaction_type IN ('outside', 'check')), 0
 				) + 
 				COALESCE(
 					(SELECT SUM(payment_amount) 
 					 FROM InsurancePayments 
-					 WHERE issued_timestamp >= $1 AND issued_timestamp <= $2), 0
+					 WHERE issued_timestamp >= CURRENT_DATE AND issued_timestamp < CURRENT_DATE + INTERVAL '1 day'), 0
 				) as total_revenue
 		`;
 
-		const result = await query(sql, [
-			todayStart.toISOString(),
-			todayEnd.toISOString()
-		]);
+		const result = await query(sql);
 		return parseFloat(result.rows[0].total_revenue) || 0;
 	}
 
 	private async getTodayProfit(): Promise<number> {
-		const todayStart = new Date();
-		todayStart.setHours(0, 0, 0, 0);
-		const todayEnd = new Date();
-		todayEnd.setHours(23, 59, 59, 999);
-
 		const sql = `
 			SELECT 
 				-- Patient revenue (bills paid)
 				COALESCE(
-					(SELECT SUM(paid_amount) FROM Bill WHERE updated_at >= $1 AND updated_at <= $2), 0
+					(SELECT SUM(paid_amount) FROM Bill WHERE updated_at >= CURRENT_DATE AND updated_at < CURRENT_DATE + INTERVAL '1 day'), 0
 				) + 
 				-- Pharmacy profit (revenue minus cost)
 				COALESCE(
 					(SELECT SUM(dt.quantity * (dt.price - ds.buy_price)) 
 					 FROM DrugTransaction dt 
 					 JOIN DrugShipment ds ON dt.shipment_id = ds.shipment_id
-					 WHERE dt.timestamp >= $1 AND dt.timestamp <= $2 
+					 WHERE dt.timestamp >= CURRENT_DATE AND dt.timestamp < CURRENT_DATE + INTERVAL '1 day' 
 					 AND dt.transaction_type IN ('outside', 'check')), 0
 				) + 
 				-- Insurance payments received
 				COALESCE(
 					(SELECT SUM(payment_amount) 
 					 FROM InsurancePayments 
-					 WHERE issued_timestamp >= $1 AND issued_timestamp <= $2), 0
+					 WHERE issued_timestamp >= CURRENT_DATE AND issued_timestamp < CURRENT_DATE + INTERVAL '1 day'), 0
 				) - 
 				-- Drug purchase costs
 				COALESCE(
 					(SELECT SUM(ds.buy_quantity * ds.buy_price) 
 					 FROM DrugShipment ds 
-					 WHERE ds.received_date >= $1 AND ds.received_date <= $2), 0
+					 WHERE ds.received_date >= CURRENT_DATE AND ds.received_date < CURRENT_DATE + INTERVAL '1 day'), 0
 				) - 
 				-- Employee payments
 				COALESCE(
 					(SELECT SUM(ep.payment_amount + COALESCE(ep.extra_amount, 0)) 
 					 FROM EmployeePayment ep 
-					 WHERE ep.paid_timestamp >= $1 AND ep.paid_timestamp <= $2 
+					 WHERE ep.paid_timestamp >= CURRENT_DATE AND ep.paid_timestamp < CURRENT_DATE + INTERVAL '1 day' 
 					 AND ep.is_paid = true AND ep.is_void = false), 0
 				) - 
 				-- Vault manual deductions
 				COALESCE(
 					(SELECT SUM(payment_amount)
 					 FROM VaultManualPayment
-					 WHERE payment_time >= $1 AND payment_time <= $2
+					 WHERE payment_time >= CURRENT_DATE AND payment_time < CURRENT_DATE + INTERVAL '1 day'
 					 AND payment_type = 'deduction'), 0
 				) +
 				-- Vault manual additions
 				COALESCE(
 					(SELECT SUM(payment_amount)
 					 FROM VaultManualPayment
-					 WHERE payment_time >= $1 AND payment_time <= $2
+					 WHERE payment_time >= CURRENT_DATE AND payment_time < CURRENT_DATE + INTERVAL '1 day'
 					 AND payment_type = 'addition'), 0
 				) as total_profit
 		`;
 
-		const result = await query(sql, [
-			todayStart.toISOString(),
-			todayEnd.toISOString()
-		]);
+		const result = await query(sql);
 		return parseFloat(result.rows[0].total_profit) || 0;
 	}
 
 	private async getTodayInsurancePayments(): Promise<number> {
-		const todayStart = new Date();
-		todayStart.setHours(0, 0, 0, 0);
-		const todayEnd = new Date();
-		todayEnd.setHours(23, 59, 59, 999);
-
 		const sql = `
 			SELECT COALESCE(SUM(payment_amount), 0) as total_insurance_payments
 			FROM InsurancePayments 
-			WHERE issued_timestamp >= $1 AND issued_timestamp <= $2;
+			WHERE issued_timestamp >= CURRENT_DATE AND issued_timestamp < CURRENT_DATE + INTERVAL '1 day';
 		`;
 
-		const result = await query(sql, [
-			todayStart.toISOString(),
-			todayEnd.toISOString()
-		]);
+		const result = await query(sql);
 		return parseFloat(result.rows[0].total_insurance_payments) || 0;
 	}
 
