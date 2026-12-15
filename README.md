@@ -51,7 +51,7 @@
 
 - **Desktop client** — an Electron 42 shell that renders a React 19 SPA and connects to a centrally hosted API server.
 - **API server** — an Express 5 / TypeScript backend that owns authentication, role-based authorization, business logic, scheduled jobs, and static hosting of the renderer build.
-- **Data layer** — PostgreSQL. At server boot the server creates the database if it is missing (empty), then applies all pending db-migrate migrations — fail-fast, before listening. The 50 migrations under `src/app/migrations/` are the **single source of truth** for schema and baseline seeds (see [Migrations](#migrations)); `npm run migrate` / `npm run migrate:prod` remain available as manual controls.
+- **Data layer** — PostgreSQL. At server boot the server creates the database if it is missing (empty), then applies all pending db-migrate migrations — fail-fast, before listening. The 51 migrations (latest: `20261215191152-create-facility-settings`) under `src/app/migrations/` are the **single source of truth** for schema and baseline seeds (see [Migrations](#migrations)); `npm run migrate` / `npm run migrate:prod` remain available as manual controls.
 
 The system covers the daily operating loop of a clinic or hospital: patient registration and admissions, service catalog and price lists, pharmacy and medical-supply inventory, insurance billing and ledgers, cash-vault reconciliation, employee and doctor management, shift clocking, automated payroll, financial reporting, and full audit logging — all available in **English and Arabic with first-class RTL support**.
 
@@ -59,7 +59,7 @@ The system covers the daily operating loop of a clinic or hospital: patient regi
 
 - **Role-routed dashboards** — administrators see KPI tiles, revenue charts, and recent activity; every other role sees a grid of only the modules they are permitted to use.
 - **Granular RBAC** — 20 seeded permissions, custom roles, two privileged system roles (`Admin`, `System`), and defense-in-depth route guards on the client with authoritative checks on the server.
-- **Bilingual by design** — 24 translation namespaces per language, lazy-loaded per page, with a global RTL synchronizer and Arabic-capable PDF output.
+- **Bilingual by design** — 25 translation namespaces per language, lazy-loaded per page, with a global RTL synchronizer and Arabic-capable PDF output.
 - **Client-side PDF reporting** — themed, Arabic-ready PDFs via `@digicole/pdfmake-rtl`, with charts rendered as snapshot bitmaps through `html-to-image`; every report also ships a CSV alternative.
 - **Automated operations** — scheduled jobs for patient service renewals, drug and supply administration due-checks, employee payments/deductions, and daily staff assignments.
 - **Auditable by default** — an `auditLogger` middleware records every mutating request to the `AuditLog` table.
@@ -77,13 +77,13 @@ The system covers the daily operating loop of a clinic or hospital: patient regi
 | Styling | **Tailwind CSS v4** (`@tailwindcss/vite`) | Token-driven healthcare palette, light / dark / true-dark parity |
 | Components | **Radix UI** + **Base UI** + shadcn-style primitives | ~55 reusable primitives under `components/ui/` |
 | Forms & validation | **react-hook-form** + **Zod** | Multi-step wizards, schema-based validation |
-| State | **Zustand** | `authStore`, `uiStore`, `breadcrumbStore` |
+| State | **Zustand** | `authStore`, `uiStore`, `breadcrumbStore`, `facilityStore` |
 | Charts | **Recharts 3** | Dashboard KPIs, revenue/donut charts, report tabs |
-| i18n | **i18next** + **react-i18next** | `en` + `ar`, 24 namespaces, language detection & persistence |
+| i18n | **i18next** + **react-i18next** | `en` + `ar`, 25 namespaces, language detection & persistence |
 | Toasts | **Sonner** | Themed notifications |
 | PDF | **pdfmake** + **@digicole/pdfmake-rtl** + **html-to-image** | Client-side generation with RTL text and chart snapshots |
 | Icons | **lucide-react** | Consistent icon set |
-| Backend | **Express 5** + **TypeScript** | 26 mounted sub-routers under `/api`; separated drug / medical-supply warehouse inventory + shipments endpoints (see [Feature Matrix](#feature-matrix)) |
+| Backend | **Express 5** + **TypeScript** + **multer** | 26 mounted sub-routers under `/api`; separated drug / medical-supply warehouse inventory + shipments endpoints (see [Feature Matrix](#feature-matrix)) |
 | Auth | **jsonwebtoken** + **bcryptjs** + **cookie-parser** | 1-day JWT, `auth` cookie, per-request live re-verification |
 | Database | **PostgreSQL** + **node-postgres (`pg`)**, **db-migrate** / **db-migrate-pg** | Pool-based access, separate prod/test connection settings; explicit migrations for existing databases (see [Migrations](#migrations)) |
 | Scheduled jobs | **cron 4** | Patient renewals, administration checks, payroll, staff assignments |
@@ -101,8 +101,10 @@ The system covers the daily operating loop of a clinic or hospital: patient regi
 **Three-tier design:**
 
 1. **Client tier** — the Electron main process shows a configuration window on first launch, validates the server URL with a `/api/health` probe, and then loads the configured remote `serverUrl`. The renderer is the built React SPA (`dist-electron/app/renderer`).
-2. **Application tier** — Express 5 exposes 26 `/api/*` route groups (auth, patients, bills, pharmacy, supplies, services, price lists, insurance, vault, employees, doctors, clocking, reports, users, roles, permissions, audit logs, warehouses, dashboard). Cookie parsing and JWT verification run per-router; every mutating endpoint is wrapped by the audit middleware. The same server hosts the compiled SPA, returns JSON 404s for unknown `/api/*` paths, and exposes `GET /health` / `GET /api/health`.
-3. **Data tier** — PostgreSQL accessed through a `pg` pool. At boot the server creates the database if missing (empty; `setUpDatabase.ts` applies no DDL), then applies **all pending migrations** under `src/app/migrations/` via the `scripts/db-migrate.js` wrapper — fail-fast before listen. The migrations are the single source of truth: they create the full schema (15 enum types, 39 tables, 51 indexes, 6 operational SQL views and helper functions) and seed permissions, roles, accounts, a default price list, and a default warehouse — identically for fresh and existing databases. `npm run migrate` (`NODE_ENV=development` → `*_TEST`) and `npm run migrate:prod` (`production` → `DB_*`) remain as manual controls/preflight (see [Migrations](#migrations)).
+2. **Application tier** — Express 5 exposes 26 `/api/*` route groups (auth, patients, bills, pharmacy, supplies, services, price lists, insurance, vault, employees, doctors, clocking, reports, users, roles, permissions, audit logs, warehouses, dashboard, facility). Cookie parsing and JWT verification run per-router; every mutating endpoint is wrapped by the audit middleware. The same server hosts the compiled SPA, returns JSON 404s for unknown `/api/*` paths, and exposes `GET /health` / `GET /api/health`.
+3. **Data tier** — PostgreSQL accessed through a `pg` pool. At boot the server creates the database if missing (empty; `setUpDatabase.ts` applies no DDL), then applies **all pending migrations** under `src/app/migrations/` via the `scripts/db-migrate.js` wrapper — fail-fast before listen. The migrations are the single source of truth: they create the full schema (15 enum types, 41 tables — including `FacilitySettings` and `PdfReportSettings` — 51 indexes, 6 operational SQL views and helper functions) and seed permissions, roles, accounts, a default price list, and a default warehouse — identically for fresh and existing databases. `npm run migrate` (`NODE_ENV=development` → `*_TEST`) and `npm run migrate:prod` (`production` → `DB_*`) remain as manual controls/preflight (see [Migrations](#migrations)).
+
+- **Facility API (`/api/facility`)** — 7 endpoints: `GET`/`PUT /settings`, `POST`/`DELETE`/`GET /logo`, `GET /pdf-settings`, `PUT /pdf-settings/:report_type` — all require authentication; writes require `manage_settings` and are audit-logged; `GET /logo` serves the binary with `ETag`/304 (intentionally not audit-logged) and `logo_path` is never exposed; `GET /pdf-settings` returns server-resolved header/footer configs (type override → default → legacy).
 
 > The MSI installer ships **only the client**. The API server and database run on the configured host, which is also what enables centralized multi-workstation deployments.
 
@@ -148,6 +150,14 @@ The system covers the daily operating loop of a clinic or hospital: patient regi
 
 - **Role-routed experience**: admins get 5 KPI tiles, a revenue line chart, a distribution donut, and recent activity; other users get a feature grid limited to their permitted modules.
 - Server endpoints: `GET /api/dashboard/admin-statistics`, `/user-statistics`, `/chart-data`.
+- **"Today" KPI windows** — the today revenue/profit/insurance-payment windows use SQL `CURRENT_DATE` bounds (local calendar day in the DB session timezone — Africa/Cairo), not UTC-shifted client/server dates.
+
+### Facility Customization & Branding
+
+- **Facility identity** — bilingual name (EN/AR), phone, address, and tax ID, plus a single logo (PNG/JPG only, magic-byte validated, 5 MB cap), editable at `/admin/facility-settings`.
+- **PDF branding** — per-report-type header/footer customization: a shared `default` config plus 11 report overrides, left/center/right footer zones, and a live preview.
+- **Branding presentation** — when configured, the sidebar and window title show the facility identity with a small "Powered by HealthCore+" credit, and PDFs keep the credit line; the login page is unchanged, and unconfigured facilities keep the exact legacy UI/PDF presentation.
+- **Access** — no new permission: reuses `manage_settings` (`Admin`/`System` bypass as usual).
 
 ### Patients
 
@@ -297,6 +307,7 @@ Captures from the running application — shown in the Arabic RTL interface unle
    | `DB_USER_TEST` / `DB_PASSWORD_TEST` | Test-database credentials (used by Jasmine) |
    | `DB_HOST_TEST` / `DB_PORT_TEST` | Test-database host and port |
    | `DB_NAME_TEST` | Test database name (auto-created from `template0` by the test bootstrap when missing, under the naming guard; then migrated — see [Testing & Quality](#testing--quality)) |
+   | `UPLOADS_DIR` (optional) | Directory for the facility logo upload; defaults to `<cwd>/uploads`. Use an absolute path outside `dist-electron/` for service deployments, and back it up with the database — the DB stores only the file name |
 
    The test scripts (`scripts/test-bootstrap.js`, `scripts/db-migrate.js`) load `src/app/.env`, falling back to the repo-root `.env`; shell variables win over file values. The test bootstrap **hard-refuses** to run unless `DB_NAME_TEST` matches `hms_test` / `*_test` / `*_scratch` or contains `scratch` — a production-named database can never be targeted by the test workflow. When the named database does not exist yet, the bootstrap creates it (`TEMPLATE template0`) before migrating — no manual `CREATE DATABASE` step.
 
@@ -304,7 +315,7 @@ Captures from the running application — shown in the Arabic RTL interface unle
 
 ### First Run & Database Bootstrap
 
-**Server boot applies migrations.** On startup the server creates the database if it is missing (empty — `setUpDatabase.ts` contains no DDL), then applies **all pending migrations** via `scripts/db-migrate.js up` — fail-fast: a non-zero migration exit aborts boot before the server listens. The 50 migrations are the single source of truth for schema and baseline seeds, for fresh and existing databases alike. The explicit commands remain available as manual controls/preflight: `npm run migrate` for the test database (`DB_NAME_TEST`, the database used under `NODE_ENV=development`) or `npm run migrate:prod` for production (see [Migrations](#migrations)).
+**Server boot applies migrations.** On startup the server creates the database if it is missing (empty — `setUpDatabase.ts` contains no DDL), then applies **all pending migrations** via `scripts/db-migrate.js up` — fail-fast: a non-zero migration exit aborts boot before the server listens. The 51 migrations are the single source of truth for schema and baseline seeds, for fresh and existing databases alike. The explicit commands remain available as manual controls/preflight: `npm run migrate` for the test database (`DB_NAME_TEST`, the database used under `NODE_ENV=development`) or `npm run migrate:prod` for production (see [Migrations](#migrations)).
 
 For a fresh database, start the API server:
 
@@ -315,7 +326,7 @@ npm run dev:server
 On startup the server will:
 
 1. **Create the database** if it does not exist (empty).
-2. **Apply all pending migrations** (fail-fast): 15 enum types, 39 tables, 51 indexes, 6 operational SQL views (`CurrentAdmissions`, `ServiceRenewalsDue`, `DrugAdministrationsDue`, `DrugReplenishmentNeeded`, `MedicalSupplyAdministrationsDue`, `MedicalSupplyReplenishmentNeeded`), and helper functions. The database timezone is set to `Africa/Cairo`.
+2. **Apply all pending migrations** (fail-fast): 15 enum types, 41 tables, 51 indexes, 6 operational SQL views (`CurrentAdmissions`, `ServiceRenewalsDue`, `DrugAdministrationsDue`, `DrugReplenishmentNeeded`, `MedicalSupplyAdministrationsDue`, `MedicalSupplyReplenishmentNeeded`), and helper functions. The database timezone is set to `Africa/Cairo`.
 3. **Seed baseline data** (via the seed migration):
    - 20 permissions (listed in [Security Model](#security-model))
    - `Admin` and `System` role definitions
@@ -364,7 +375,7 @@ The project uses three cooperating processes. Run them in separate terminals:
 
 ### Migrations
 
-The schema is owned by **db-migrate** — the 50 migrations are the **single source of truth** for schema and baseline seeds. **Server boot applies all pending migrations automatically and fail-fast** (via `scripts/db-migrate.js up`, before listen); the commands below remain available as manual controls and preflight (`migrate:status` is read-only). `NODE_ENV` is pinned per script in `package.json` via `cross-env`, and `scripts/db-migrate.js` maps `NODE_ENV` to a `database.json` env block (mirroring `connection.ts`): `test` / `dev` / `development` → the `test` block (`DB_*_TEST`), anything else (e.g. `production`) → the `dev` block (`DB_*`). The wrapper loads `src/app/.env` (repo-root `.env` fallback), validates the required variables for the selected block, and fails fast without spawning db-migrate if any are missing — shell variables take precedence over the env file.
+The schema is owned by **db-migrate** — the 51 migrations are the **single source of truth** for schema and baseline seeds. **Server boot applies all pending migrations automatically and fail-fast** (via `scripts/db-migrate.js up`, before listen); the commands below remain available as manual controls and preflight (`migrate:status` is read-only). `NODE_ENV` is pinned per script in `package.json` via `cross-env`, and `scripts/db-migrate.js` maps `NODE_ENV` to a `database.json` env block (mirroring `connection.ts`): `test` / `dev` / `development` → the `test` block (`DB_*_TEST`), anything else (e.g. `production`) → the `dev` block (`DB_*`). The wrapper loads `src/app/.env` (repo-root `.env` fallback), validates the required variables for the selected block, and fails fast without spawning db-migrate if any are missing — shell variables take precedence over the env file.
 
 | Command | db-migrate | `NODE_ENV` pin / target database |
 |---|---|---|
@@ -426,6 +437,7 @@ The API server is the single deployment unit for the web surface:
 - Unknown `/api/*` paths return a **JSON 404** before the SPA fallback.
 - `GET /health` and `GET /api/health` are available for load balancers and the Electron setup probe.
 - Scheduled cron jobs start automatically with the server process.
+- Facility-logo uploads live in `UPLOADS_DIR` (default `<cwd>/uploads`) — outside `dist-electron/`, auto-created at boot; preserve/back up this directory with the database across deploys (a missing file simply falls back to legacy branding). Boot auto-migration applies `create-facility-settings` (41 tables total) — no new manual step; the `migrate:prod:status` preflight above is recommended as usual.
 
 Building on a machine where the app runs behind a service manager (systemd, PM2, Windows Service) is recommended for production.
 
@@ -437,6 +449,7 @@ The packaged client is a thin shell around the remote web app:
 
 - **First launch**: a non-resizable configuration window (700×900) collects the server URL. **Save is only allowed after a successful `GET <serverUrl>/api/health` probe** (5s timeout).
 - **Subsequent launches**: the Electron window (1920×1080, maximized) loads the configured `serverUrl`; if it becomes unreachable, a dedicated connection-error view is shown.
+- **Window title**: when a facility is configured, the window/browser-tab title shows the facility name (bilingual, following UI language); otherwise the static "HealthCore HMS" title stands.
 - **Re-open configuration** at any time with **Ctrl+Shift+C** (also available from the window menu).
 - Settings persist locally via `electron-store`.
 - DevTools shortcuts are blocked in production builds.
@@ -498,6 +511,7 @@ npm run check-i18n
 | **Session** | Signed JWT (`{userId, username, role, permissions}`), expiry **1 day**, delivered as the `auth` cookie; `verifyToken` accepts the cookie or an `Authorization: Bearer` header |
 | **Live verification** | The middleware re-reads the user record from PostgreSQL on every request — deactivated or renamed accounts immediately receive 401 and the client ends the session |
 | **Authorization** | Server-side permission helpers on every protected router; privileged `Admin`/`System` roles bypass checks by design |
+| **Permission freshness** | Permissions are carried in the 1-day JWT (only the role is re-read live per request), so a newly granted `manage_settings` takes effect only after re-login; the Facility Settings page additionally sits in the admin route block, so in the UI it is effectively limited to Admin/System even though the API accepts any `manage_settings` holder |
 | **Client guards** | Route-level `PrivateRoute` / `PermissionRoute` / `AdminRoute` plus per-user sidebar filtering — defense in depth, never the sole control |
 | **Auditability** | `auditLogger` wraps all mutating routes into the `AuditLog` table; login and `last_login` events are recorded |
 | **Surface hardening** | No CORS middleware (same-origin desktop traffic; Vite proxy in development), JSON 404s for unknown API paths, DevTools disabled in packaged builds |
@@ -510,8 +524,8 @@ npm run check-i18n
 ## Internationalization & RTL
 
 - **Languages**: English (`en`) and Arabic (`ar`), with `en` as the fallback.
-- **Structure**: 24 namespaces × 2 locales (48 JSON files) in `src/renderer/src/locales/`.
-- **Loading strategy**: ten namespaces are baked on boot (`common`, `sidebar`, `navigation`, `topbar`, `breadcrumbs`, `breadcrumb`, `userMenu`, `errors`, `auth`, `success`); page namespaces lazy-load through `lazyLoadWithNamespace`.
+- **Structure**: 25 namespaces × 2 locales (50 JSON files) in `src/renderer/src/locales/`.
+- **Loading strategy**: ten namespaces are baked on boot (`common`, `sidebar`, `navigation`, `topbar`, `breadcrumbs`, `breadcrumb`, `userMenu`, `errors`, `auth`, `success`); page namespaces (including `facility`) lazy-load through `lazyLoadWithNamespace`.
 - **RTL**: a global `RTLSync` component mirrors the document direction; Arabic typography uses Noto Sans Arabic alongside Inter and JetBrains Mono.
 - **Persistence**: the selected language is stored in `localStorage` and exposed in `uiStore`.
 - **Tooling**: `npm run check-i18n` reports missing and unused keys (`--strict`, `--locale` filters supported).
@@ -535,7 +549,7 @@ HMS/
 │   │   ├── middleware/             # auth.middleware, auditLogger, permission helpers
 │   │   ├── cron/                   # Patient renewals, employee payments
 │   │   ├── services/               # Dashboard aggregation
-│   │   ├── utils/                  # setUpDatabase.ts, roles.ts, helpers
+│   │   ├── utils/                  # setUpDatabase.ts, roles.ts, uploads.ts, helpers
 │   │   └── tests/                  # Jasmine specs + db.helper.ts
 │   ├── electron/                   # Desktop shell
 │   │   ├── main.ts                 # Windows, IPC, serverUrl probe, shortcuts
@@ -551,9 +565,9 @@ HMS/
 │           ├── App.tsx             # Routes
 │           ├── pages/              # 16 feature pages (lazy-loaded)
 │           ├── components/         # ui/ (~55 primitives), common/, layout/, charts/
-│           ├── store/              # zustand: authStore, uiStore, breadcrumbStore
+│           ├── store/              # zustand: authStore, uiStore, breadcrumbStore, facilityStore
 │           ├── lib/                # routes.ts, navigation.ts, pdf/, pdfmake, commandPalette
-│           ├── locales/            # 24 namespaces × en/ar
+│           ├── locales/            # 25 namespaces × en/ar
 │           └── test/               # Vitest specs
 ├── docs/
 │   ├── images/                     # Banner, architecture.svg, data-flow.svg
