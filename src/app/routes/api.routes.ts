@@ -24,6 +24,7 @@ import employeePaymentRoutes from "./employeePayment.routes.js";
 import employeeClockInRoutes from "./employeeClockIn.routes.js";
 import vaultRoutes from "./vault.routes.js";
 import reportsRoutes from "./reports.routes.js";
+import facilityRoutes from "./facility.routes.js";
 
 const router = Router();
 
@@ -53,5 +54,6 @@ router.use("/employee-payments", employeePaymentRoutes);
 router.use("/clock-ins", employeeClockInRoutes);
 router.use("/vault", vaultRoutes);
 router.use("/reports", reportsRoutes);
+router.use("/facility", facilityRoutes);
 
 export default router;

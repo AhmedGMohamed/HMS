@@ -7,6 +7,7 @@ import overridePgDate from "./utils/pgDateOverride.js";
 import EmployeePaymentCron from "./cron/employeePaymentCron.js";
 import PatientAutoRenewalCron from "./cron/patientAutoRenewalCron.js";
 import { createApp } from "./app.js";
+import { ensureUploadsDir } from "./utils/uploads.js";
 
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
@@ -39,6 +40,14 @@ if (migrateResult.error || migrateResult.status !== 0) {
 		}); refusing to start.`,
 	);
 	process.exit(1);
+}
+
+try {
+	ensureUploadsDir();
+} catch (error) {
+	// Boot must not hard-fail on the uploads dir: the upload code path
+	// re-ensures it and returns 500 if it cannot.
+	console.error("Failed to create uploads directory at boot:", error);
 }
 
 const app = createApp();

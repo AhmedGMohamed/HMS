@@ -30,6 +30,10 @@ import {
 	MedicalSupplyTransaction
 } from "../../utils/types/medicalSupplies.js";
 import { Warehouse } from "../../utils/types/warehouse.js";
+import {
+	PdfReportSettingsRow,
+	REPORT_TYPES
+} from "../../utils/types/facility.js";
 import overridePgDate from "../../utils/pgDateOverride.js";
 
 // This jasmine CLI version ignores the `defaultTimeoutInterval` config
@@ -909,7 +913,9 @@ const CLEAR_DATABASE_TABLES = [
 	"Bill",
 	"BillDetail",
 	"AuditLog",
-	"VaultManualPayment"
+	"VaultManualPayment",
+	"FacilitySettings",
+	"PdfReportSettings"
 ] as const;
 
 /**
@@ -991,7 +997,7 @@ export const dbHelper = {
 		permissionsIds: Permission["permission_id"][],
 		exec: QueryExecutor = query
 	) {
-		let paramArray: string[] = [];
+		const paramArray: string[] = [];
 		permissionsIds.forEach((_, ind) => {
 			paramArray.push(`($1, $${ind + 2})`);
 		});
@@ -1240,8 +1246,8 @@ export const dbHelper = {
 	},
 
 	async seedShipmentPrices(
-		shipments: any[],
-		priceLists: any[],
+		shipments: DrugShipment[],
+		priceLists: PriceList[],
 		specificDrugId: number,
 		exec: QueryExecutor = query
 	): Promise<ShipmentPrice[]> {
@@ -1402,8 +1408,8 @@ export const dbHelper = {
 	},
 
 	async seedServicePrices(
-		services: any[],
-		priceLists: any[],
+		services: Service[],
+		priceLists: PriceList[],
 		exec: QueryExecutor = query
 	): Promise<ServicePrice[]> {
 		const results = [];
@@ -1524,6 +1530,30 @@ export const dbHelper = {
 				activeServiceIds[0] ?? null,
 				activeServiceIds[2] ?? null
 			]
+		);
+		return result.rows;
+	},
+
+	// Facility PDF chrome: re-inserts the 12 production seed rows
+	// (`default` + the 11 report-type slugs, enabled, configs null) —
+	// the same rows the create-facility-settings migration seeds.
+	// `clearDatabase()` truncates PdfReportSettings, so specs that need
+	// seeded chrome rows call this after clearing/seeding. ON CONFLICT
+	// keeps it idempotent when the migration seed rows still exist.
+	async seedPdfReportSettings(
+		exec: QueryExecutor = query
+	): Promise<PdfReportSettingsRow[]> {
+		const values = REPORT_TYPES.map(
+			(_, index) => `($${index + 1}, TRUE)`
+		).join(", ");
+		const result = await exec(
+			`
+            INSERT INTO PdfReportSettings (report_type, enabled) VALUES
+            ${values}
+            ON CONFLICT (report_type) DO NOTHING
+            RETURNING *;
+        `,
+			[...REPORT_TYPES]
 		);
 		return result.rows;
 	},
@@ -1867,7 +1897,7 @@ export const dbHelper = {
 	// exactly as they did under the old DELETE chain.
 	async clearDatabase() {
 		// Retry on deadlock/lock-contention: in full-suite runs a
-		// TRUNCATE (AccessExclusive on 39 tables) can deadlock against a
+		// TRUNCATE (AccessExclusive on 41 tables) can deadlock against a
 		// lingering transaction from an earlier suite; Postgres aborts
 		// one side with 40P01 and a retry succeeds once it clears.
 		let lastError: unknown;

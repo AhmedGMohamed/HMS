@@ -36,6 +36,11 @@ export async function auditLogger(
 			"/api/price-lists/:id": "View price list details",
 			"/api/price-lists/:id/stats": "View price list statistics",
 
+			// Facility routes (no GET /api/facility/logo entry: high-frequency
+			// binary fetch would spam the audit log — deliberate omission)
+			"/api/facility/settings": "View facility settings",
+			"/api/facility/pdf-settings": "View PDF report settings",
+
 			// User and role routes
 			"/api/users": "View all users",
 			"/api/users/:id": "View user details",
@@ -147,6 +152,9 @@ export async function auditLogger(
 			// Price list routes
 			"/api/price-lists": "Create price list",
 
+			// Facility routes
+			"/api/facility/logo": "Upload facility logo",
+
 			// User and role routes
 			"/api/users": "Create user",
 			"/api/roles": "Create role",
@@ -180,6 +188,10 @@ export async function auditLogger(
 
 			// Price list routes
 			"/api/price-lists/:id": "Update price list",
+
+			// Facility routes
+			"/api/facility/settings": "Update facility settings",
+			"/api/facility/pdf-settings/:report_type": "Update PDF report settings",
 
 			// User and role routes
 			"/api/users/:id": "Update user",
@@ -215,6 +227,9 @@ export async function auditLogger(
 
 			// Price list routes
 			"/api/price-lists/:id": "Delete price list",
+
+			// Facility routes
+			"/api/facility/logo": "Delete facility logo",
 
 			// User and role routes
 			"/api/users/:id": "Delete user",
