@@ -30,9 +30,16 @@ async function request<T>(
      Without this, every POST/PUT/PATCH from the wizard (and the
      patient/admission/bill mutations that follow) gets a 400 from
      the server with "X is required" — invisible to the form. */
+  /* Multipart uploads (facility logo): FormData bodies are binary — skip
+     both the snake-casing above and the JSON Content-Type below so the
+     browser sets `multipart/form-data; boundary=...` itself. */
+  const isFormData = rawBody instanceof FormData
+
   let body: BodyInit | undefined
   if (json !== undefined) {
     body = JSON.stringify(toSnake(json))
+  } else if (isFormData) {
+    body = rawBody as BodyInit
   } else if (rawBody !== undefined) {
     body = rawBody as BodyInit
   }
@@ -40,7 +47,7 @@ async function request<T>(
   const res = await fetch(url, {
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       Accept: "application/json",
       ...(headers as Record<string, string> | undefined),
     },
@@ -85,4 +92,6 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PATCH", json: body }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  upload: <T>(path: string, formData: FormData) =>
+    request<T>(path, { method: "POST", body: formData }),
 }

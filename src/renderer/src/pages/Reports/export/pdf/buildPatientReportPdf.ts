@@ -27,7 +27,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import {
   formatCurrencyEn,
   formatEnGbDate,
@@ -59,6 +59,7 @@ export interface BuildPatientReportPdfInputs {
   payload: PatientReportExportPayload
   t: TFunction
   language: "en" | "ar"
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Eight portrait columns; `*` absorbs the remaining width (never overflows). */
@@ -265,12 +266,13 @@ export async function buildPatientReportPdf({
   payload,
   t,
   language,
+  facilityPdf,
 }: BuildPatientReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: "Patient Report",
       content: patientReportDocContent(payload),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

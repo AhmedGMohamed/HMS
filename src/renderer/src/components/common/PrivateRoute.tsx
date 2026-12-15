@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { useAuthStore } from "@/store/authStore"
+import { useFacilityStore } from "@/store/facilityStore"
 import { useAuthVerify } from "@/hooks/useAuthVerify"
 import { ApiError } from "@/lib/errors"
 
@@ -39,6 +40,7 @@ export function PrivateRoute() {
     // Best-effort re-verify when GA returns from another tab where they
     // already cleared auth. Not essential for the happy path.
     if (!isAuthenticated) return
+    void useFacilityStore.getState().fetchFacility()
     void (async () => {
       try {
         await verify()

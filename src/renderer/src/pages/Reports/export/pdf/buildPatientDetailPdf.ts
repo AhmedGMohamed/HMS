@@ -24,7 +24,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import { formatEnGbDate } from "@/lib/pdf/format"
 import { PDF_COLORS, type PdfNode } from "@/lib/pdf/pdfTheme"
 import {
@@ -43,6 +43,7 @@ export interface BuildPatientDetailPdfInputs {
   language: "en" | "ar"
   /** Restrict the document to a single admission (Print admission). */
   admissionId?: number
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Builds the shell `content` array (no pdfmake side effects). */
@@ -97,6 +98,7 @@ export async function buildPatientDetailPdf({
   t,
   language,
   admissionId,
+  facilityPdf,
 }: BuildPatientDetailPdfInputs): Promise<void> {
   const admission =
     admissionId === undefined
@@ -114,6 +116,6 @@ export async function buildPatientDetailPdf({
       title,
       content: patientDetailDocContent({ detail, range, admissionId }),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

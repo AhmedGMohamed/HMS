@@ -14,7 +14,8 @@ export type PageNamespace =
   | "employees"
   | "clocking"
   | "medicalSupplies"
-  | "priceLists";
+  | "priceLists"
+  | "facility";
 
 export type LoadResult = Promise<void>;
 
@@ -62,6 +63,7 @@ function enImport(ns: PageNamespace): Promise<{ default: Record<string, unknown>
     case "clocking": return import("@/locales/clocking.en.json");
     case "medicalSupplies": return import("@/locales/medicalSupplies.en.json");
     case "priceLists": return import("@/locales/priceLists.en.json");
+    case "facility": return import("@/locales/facility.en.json");
   }
 }
 
@@ -81,6 +83,7 @@ function arImport(ns: PageNamespace): Promise<{ default: Record<string, unknown>
     case "clocking": return import("@/locales/clocking.ar.json");
     case "medicalSupplies": return import("@/locales/medicalSupplies.ar.json");
     case "priceLists": return import("@/locales/priceLists.ar.json");
+    case "facility": return import("@/locales/facility.ar.json");
   }
 }
 

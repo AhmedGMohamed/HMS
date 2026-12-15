@@ -40,7 +40,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import {
   formatEnGbDate,
   formatEnGbTime,
@@ -72,6 +72,7 @@ export interface BuildClockInReportPdfInputs {
   language: "en" | "ar"
   /** PNG data URLs keyed by `CLOCK_IN_SNAPSHOT_KEYS` (`clockin-hours`, `clockin-status`). */
   images?: Record<string, string>
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Index: employee name (`*`), then content-sized columns. */
@@ -565,12 +566,13 @@ export async function buildClockInReportPdf({
   t,
   language,
   images = {},
+  facilityPdf,
 }: BuildClockInReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: "Clock-In Report",
       content: clockInReportDocContent(payload, images),
     },
-    { t, language, pageOrientation: "landscape" }
+    { t, language, pageOrientation: "landscape", facilityPdf }
   )
 }

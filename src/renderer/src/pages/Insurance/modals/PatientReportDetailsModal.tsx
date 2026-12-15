@@ -25,6 +25,7 @@ import {
   resolveLocale,
 } from "@/lib/utils"
 import { useUIStore } from "@/store/uiStore"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { calculateFinancials } from "@/pages/Insurance/report/financials"
 import { buildPatientReportPdf } from "@/pages/Insurance/print/buildPatientReportPdf"
 import {
@@ -62,6 +63,10 @@ export function PatientReportDetailsModal({
 }: PatientReportDetailsModalProps) {
   const { t } = useTranslation()
   const language = useUIStore((s) => s.language) ?? "en"
+  const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome(
+    "insurance_patient_report",
+    language
+  )
   const locale = resolveLocale(language)
   const money = (value: number) => formatCurrency(value, locale)
 
@@ -91,7 +96,14 @@ export function PatientReportDetailsModal({
     if (!report) return
     setExporting(true)
     try {
-      await buildPatientReportPdf({ report, financials, t, language })
+      const fresh = await ensureLogoDataUrl()
+      await buildPatientReportPdf({
+        report,
+        financials,
+        t,
+        language,
+        facilityPdf: fresh ?? facilityPdf ?? undefined,
+      })
     } catch {
       toast.error(t("insurance.messages.reportError"), {
         duration: Number.POSITIVE_INFINITY,

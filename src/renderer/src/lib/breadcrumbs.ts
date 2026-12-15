@@ -42,6 +42,7 @@ const SIMPLE_CRUMBS: Record<string, string> = {
   "/admin": "breadcrumbs.admin",
   "/admin/users": "breadcrumbs.adminUsers",
   "/admin/roles": "breadcrumbs.adminRoles",
+  "/admin/facility-settings": "breadcrumbs.adminSettings",
 }
 
 function getLabelKey(path: string): string | null {

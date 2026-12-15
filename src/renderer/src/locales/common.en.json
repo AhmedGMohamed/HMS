@@ -60,6 +60,7 @@
     "page": "Page",
     "of": "of",
     "pdfPage": "Page {{current}} of {{total}}",
+    "poweredBy": "Powered by",
     "units": "units",
     "quantity": "Quantity",
     "unknown": "Unknown",

@@ -102,6 +102,12 @@ const RolesPage = lazy(
     "roles"
   )
 )
+const FacilitySettingsPage = lazy(
+  lazyLoadWithNamespace(
+    () => import("@/pages/Admin/FacilitySettings/FacilitySettingsPage"),
+    "facility"
+  )
+)
 const NotFoundPage = lazy(() => import("@/pages/NotFound/NotFoundPage"))
 const ComponentsDemoPage = lazy(
   lazyLoadWithNamespace(
@@ -175,6 +181,7 @@ export default function App() {
                     <Route element={<AdminRoute />}>
                       <Route path="/admin/users" element={<UsersPage />} />
                       <Route path="/admin/roles" element={<RolesPage />} />
+                      <Route path="/admin/facility-settings" element={<FacilitySettingsPage />} />
                     </Route>
                   </Route>
                 </Route>

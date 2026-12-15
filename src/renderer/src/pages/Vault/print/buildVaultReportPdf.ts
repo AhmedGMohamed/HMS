@@ -14,7 +14,7 @@ import {
 	REPORT_TITLE_LABELS,
 } from "@/pages/Vault/report/reportConfig"
 import type { DateRange, ReportRow, ReportType } from "@/pages/Vault/types/vault"
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import type { TFunction } from "i18next"
 
 /** `d MMM yyyy` en-GB range header (legacy parity). */
@@ -118,10 +118,11 @@ export interface BuildVaultReportPdfInputs {
 	range: DateRange
 	rows: ReportRow[]
 	t: TFunction
+	facilityPdf?: PdfFacilityChrome
 }
 
 export async function buildVaultReportPdf(inputs: BuildVaultReportPdfInputs): Promise<void> {
-	const { reportType, range, rows, t } = inputs
+	const { reportType, range, rows, t, facilityPdf } = inputs
 
 	const columns = REPORT_COLUMNS[reportType]
 	const headerRow = columns.map((column) => ({
@@ -170,6 +171,6 @@ export async function buildVaultReportPdf(inputs: BuildVaultReportPdfInputs): Pr
 			title: `${REPORT_TITLE_LABELS[reportType]} Report`,
 			content: [periodLine, table],
 		},
-		{ t, language: "en" }
+		{ t, language: "en", facilityPdf }
 	)
 }

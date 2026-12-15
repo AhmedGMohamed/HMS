@@ -31,6 +31,7 @@ import { toast } from "sonner"
 import { DataTable } from "@/components/common/DataTable"
 import { ChartSnapshotSurface } from "@/components/charts"
 import { captureChartSnapshots, waitForSnapshotRoot } from "@/lib/chartSnapshot"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import type { StaticLocale } from "@/lib/types-extras"
 import { formatDate } from "@/lib/utils"
 import { exportClockIns } from "@/pages/Reports/api"
@@ -124,6 +125,10 @@ export function ClockInReportTab({
 }: ClockInReportTabProps) {
   const { t } = useTranslation()
   const language = useUIStore((state) => state.language) ?? "en"
+  const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome(
+    "clock_in_report",
+    language
+  )
   const locale = (language === "ar" ? "ar-EG" : "en-US") as StaticLocale
 
   /** Hours carry fractions; counts do not. */
@@ -221,11 +226,13 @@ export function ClockInReportTab({
         setSnapshotPayload(null)
       }
 
+      const fresh = await ensureLogoDataUrl()
       await buildClockInReportPdf({
         payload: exportPayload,
         t,
         language,
         images,
+        facilityPdf: fresh ?? facilityPdf ?? undefined,
       })
     } catch {
       toast.error(t("reports.messages.exportError"), {

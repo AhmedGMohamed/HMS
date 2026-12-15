@@ -49,6 +49,7 @@ const ROUTES: RouteEntry[] = [
 
   { pattern: "/admin/users", requirement: { mode: "admin" } },
   { pattern: "/admin/roles", requirement: { mode: "admin" } },
+  { pattern: "/admin/facility-settings", requirement: { mode: "permission", permission: "manage_settings" } },
 ]
 
 export function findRouteRequirement(path: string): RouteRequirement {

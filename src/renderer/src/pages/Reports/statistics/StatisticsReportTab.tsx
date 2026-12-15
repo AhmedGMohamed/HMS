@@ -36,6 +36,7 @@ import {
 } from "@/components/charts"
 import type { StaticLocale } from "@/lib/types-extras"
 import { captureChartSnapshots, waitForSnapshotRoot } from "@/lib/chartSnapshot"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
 import { exportStatistics } from "@/pages/Reports/api"
 import { DateRangeField } from "@/pages/Reports/components/DateRangeField"
@@ -106,6 +107,10 @@ export function StatisticsReportTab({
 }: StatisticsReportTabProps) {
   const { t } = useTranslation()
   const language = useUIStore((state) => state.language) ?? "en"
+  const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome(
+    "statistics_report",
+    language
+  )
   const locale = (language === "ar" ? "ar-EG" : "en-US") as StaticLocale
 
   const [exporting, setExporting] = useState<"pdf" | "csv" | null>(null)
@@ -194,11 +199,13 @@ export function StatisticsReportTab({
         setSnapshotPayload(null)
       }
 
+      const fresh = await ensureLogoDataUrl()
       await buildStatisticsReportPdf({
         payload: exportPayload,
         t,
         language,
         images,
+        facilityPdf: fresh ?? facilityPdf ?? undefined,
       })
     } catch {
       toast.error(t("reports.messages.exportError"), {

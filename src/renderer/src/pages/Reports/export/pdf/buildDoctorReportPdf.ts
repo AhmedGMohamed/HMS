@@ -31,7 +31,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import {
   formatCurrencyEn,
   formatEnGbDate,
@@ -62,6 +62,7 @@ export interface BuildDoctorReportPdfInputs {
   language: "en" | "ar"
   /** PNG data URL of the distribution chart, captured by the tab. */
   distributionImage?: string
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Doctor index: name (`*`) then content-sized columns. */
@@ -471,12 +472,13 @@ export async function buildDoctorReportPdf({
   t,
   language,
   distributionImage: image,
+  facilityPdf,
 }: BuildDoctorReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: "Doctor Report",
       content: doctorReportDocContent(payload, image),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

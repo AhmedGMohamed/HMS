@@ -38,6 +38,7 @@ import { toast } from "sonner"
 import { DataTable } from "@/components/common/DataTable"
 import { ChartSnapshotSurface } from "@/components/charts"
 import { captureChartSnapshots, waitForSnapshotRoot } from "@/lib/chartSnapshot"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import type { StaticLocale } from "@/lib/types-extras"
 import { formatDate } from "@/lib/utils"
 import { exportEmployeePayments } from "@/pages/Reports/api"
@@ -133,6 +134,10 @@ export function EmployeePaymentsTab({
 }: EmployeePaymentsTabProps) {
   const { t } = useTranslation()
   const language = useUIStore((state) => state.language) ?? "en"
+  const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome(
+    "employee_payments_report",
+    language
+  )
   const locale = (language === "ar" ? "ar-EG" : "en-US") as StaticLocale
 
   /** Payroll money is whole pounds on screen; the dialog shows fractions. */
@@ -237,11 +242,13 @@ export function EmployeePaymentsTab({
         setSnapshotPayload(null)
       }
 
+      const fresh = await ensureLogoDataUrl()
       await buildEmployeePaymentsReportPdf({
         payload: exportPayload,
         t,
         language,
         images,
+        facilityPdf: fresh ?? facilityPdf ?? undefined,
       })
     } catch {
       toast.error(t("reports.messages.exportError"), {

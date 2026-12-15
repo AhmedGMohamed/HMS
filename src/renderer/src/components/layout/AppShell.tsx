@@ -7,6 +7,7 @@ import {
 import { SidebarShell } from "./SidebarShell"
 import { TopBar } from "./TopBar"
 import { useUIStore } from "@/store/uiStore"
+import { useFacilityDocumentTitle } from "@/hooks/useFacilityDocumentTitle"
 
 /**
  * Canonical authenticated chrome — layout §5.1 of design.md.
@@ -28,6 +29,7 @@ export function AppShell() {
   const language = useUIStore((s) => s.language)
   const location = useLocation()
   const { t } = useTranslation()
+  useFacilityDocumentTitle()
 
   return (
     <SidebarProvider defaultOpen>

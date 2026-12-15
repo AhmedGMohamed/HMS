@@ -32,7 +32,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import { formatEnGbDate, formatNumberEn } from "@/lib/pdf/format"
 import {
   PDF_COLORS,
@@ -59,6 +59,7 @@ export interface BuildNurseReportPdfInputs {
   language: "en" | "ar"
   /** PNG data URL of the distribution chart, captured by the tab. */
   distributionImage?: string
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Nurse index: name (`*`) then content-sized columns. */
@@ -499,12 +500,13 @@ export async function buildNurseReportPdf({
   t,
   language,
   distributionImage: image,
+  facilityPdf,
 }: BuildNurseReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: "Nurse Report",
       content: nurseReportDocContent(payload, image),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

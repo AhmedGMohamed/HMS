@@ -29,7 +29,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import {
   formatEnGbDate,
   formatEnGbDateTime,
@@ -62,6 +62,7 @@ export interface BuildEmployeePaymentsReportPdfInputs {
   language: "en" | "ar"
   /** PNG data URLs keyed by `PAYROLL_SNAPSHOT_KEYS` (`payroll-timeline`, `payroll-type`). */
   images?: Record<string, string>
+  facilityPdf?: PdfFacilityChrome
 }
 
 /** Index: employee name (`*`), then content-sized numeric columns. */
@@ -628,12 +629,13 @@ export async function buildEmployeePaymentsReportPdf({
   t,
   language,
   images = {},
+  facilityPdf,
 }: BuildEmployeePaymentsReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: "Employee Payments Report",
       content: employeePaymentsReportDocContent(payload, images),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

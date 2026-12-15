@@ -43,6 +43,7 @@ import {
 } from "@/components/charts"
 import { Card, CardContent } from "@/components/ui/card"
 import { captureChartSnapshots } from "@/lib/chartSnapshot"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { formatCurrency, formatDate, resolveLocale } from "@/lib/utils"
 import { exportDoctors } from "@/pages/Reports/api"
 import { DateRangeField } from "@/pages/Reports/components/DateRangeField"
@@ -188,6 +189,10 @@ export function DoctorReportTab({
 }: DoctorReportTabProps) {
   const { t } = useTranslation()
   const language = useUIStore((state) => state.language) ?? "en"
+  const { data: doctorFacilityPdf, ensureLogoDataUrl: ensureDoctorLogo } =
+    useFacilityPdfChrome("doctor_report", language)
+  const { data: detailFacilityPdf, ensureLogoDataUrl: ensureDetailLogo } =
+    useFacilityPdfChrome("patient_detail_report", language)
   const money = useCallback(
     (value: number) => formatCurrency(value, resolveLocale(language)),
     [language]
@@ -380,11 +385,13 @@ export function DoctorReportTab({
             )
           : undefined
 
+      const fresh = await ensureDoctorLogo()
       await buildDoctorReportPdf({
         payload: exportPayload,
         t,
         language,
         distributionImage,
+        facilityPdf: fresh ?? doctorFacilityPdf ?? undefined,
       })
     } catch {
       toast.error(t("reports.messages.exportError"), {
@@ -433,7 +440,15 @@ export function DoctorReportTab({
     admissionId?: number
   ) => {
     try {
-      await buildPatientDetailPdf({ detail, range, t, language, admissionId })
+      const fresh = await ensureDetailLogo()
+      await buildPatientDetailPdf({
+        detail,
+        range,
+        t,
+        language,
+        admissionId,
+        facilityPdf: fresh ?? detailFacilityPdf ?? undefined,
+      })
     } catch {
       toast.error(t("reports.messages.printError"), {
         duration: Number.POSITIVE_INFINITY,

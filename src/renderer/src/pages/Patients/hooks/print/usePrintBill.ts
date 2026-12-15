@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import type { Patient, Bill, BillDetail } from "@/pages/Patients/types/patient"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { openPdfShellDoc } from "@/lib/pdfShell"
 
 import {
@@ -39,6 +40,12 @@ export interface UsePrintBillResult {
  */
 export function usePrintBill(): UsePrintBillResult {
   const { t, i18n } = useTranslation()
+  const language =
+    (i18n.resolvedLanguage ?? i18n.language ?? "en") === "ar" ? "ar" : "en"
+  const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome(
+    "patient_bill",
+    language
+  )
   const [printing, setPrinting] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
@@ -47,10 +54,6 @@ export function usePrintBill(): UsePrintBillResult {
       setPrinting(true)
       setError(null)
       try {
-        const language =
-          (i18n.resolvedLanguage ?? i18n.language ?? "en") === "ar"
-            ? "ar"
-            : "en"
         const labels = extractBillPrintLabels(t)
         const inputs: BuildBillBodyInputs = {
           patient: args.patient,
@@ -78,12 +81,13 @@ export function usePrintBill(): UsePrintBillResult {
             }).format(new Date())
           }
         )
+        const fresh = await ensureLogoDataUrl()
         await openPdfShellDoc(
           {
             title: t("patients.billingPrint.title"),
             content: body,
           },
-          { t, language }
+          { t, language, facilityPdf: fresh ?? facilityPdf ?? undefined }
         )
         toast.success(t("patients.messages.printBillGenerated"), {
           id: "print-bill-success",
@@ -98,7 +102,7 @@ export function usePrintBill(): UsePrintBillResult {
         setPrinting(false)
       }
     },
-    [t, i18n.resolvedLanguage, i18n.language]
+    [t, language, facilityPdf, ensureLogoDataUrl]
   )
 
   return { printing, error, trigger }

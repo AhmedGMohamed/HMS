@@ -20,7 +20,7 @@
  */
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import { calculateFinancials } from "@/pages/Insurance/report/financials"
 import {
   formatEnGbDate,
@@ -61,6 +61,7 @@ export interface BuildCompanyReportPdfInputs
   extends CompanyReportContentInputs {
   t: TFunction
   language: "en" | "ar"
+  facilityPdf?: PdfFacilityChrome
 }
 
 function money(value: number): string {
@@ -255,12 +256,13 @@ export async function buildCompanyReportPdf({
   financials,
   t,
   language,
+  facilityPdf,
 }: BuildCompanyReportPdfInputs): Promise<void> {
   await openPdfShellDoc(
     {
       title: `${report.insuranceName} - Insurance Report`,
       content: companyReportDocContent({ report, groups, financials }),
     },
-    { t, language }
+    { t, language, facilityPdf }
   )
 }

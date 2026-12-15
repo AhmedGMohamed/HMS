@@ -1,0 +1,82 @@
+{
+  "facility": {
+    "page": {
+      "title": "Facility Settings"
+    },
+    "identity": {
+      "title": "Facility Identity",
+      "nameEn": "Facility Name (English)",
+      "nameAr": "Facility Name (Arabic)",
+      "phone": "Phone",
+      "address": "Address",
+      "taxId": "Tax / Registration ID",
+      "save": "Save",
+      "saved": "Facility identity saved"
+    },
+    "logo": {
+      "title": "Facility Logo",
+      "current": "Current logo",
+      "none": "No logo uploaded yet.",
+      "upload": "Upload Logo",
+      "replace": "Replace Logo",
+      "remove": "Remove Logo",
+      "removed": "Logo removed",
+      "dropHint": "PNG or JPG, up to 5 MB.",
+      "errors": {
+        "tooLarge": "Logo exceeds the 5 MB limit",
+        "unsupported": "Unsupported file type. Upload a PNG or JPG image."
+      }
+    },
+    "pdf": {
+      "title": "PDF Header & Footer",
+      "reportDefault": "Default",
+      "enabled": "Use custom header/footer",
+      "disabledHint": "Custom header/footer is off. This report uses the legacy HealthCore+ chrome.",
+      "inherit": "Inherit default",
+      "override": "Override",
+      "resetToDefault": "Reset to default",
+      "resetAll": "Reset all to default",
+      "header": {
+        "title": "Header",
+        "showLogo": "Show logo",
+        "showName": "Show facility name",
+        "showFacilityInfo": "Show facility info (phone, address, tax ID)"
+      },
+      "footer": {
+        "title": "Footer",
+        "zone": {
+          "left": "Left zone",
+          "center": "Center zone",
+          "right": "Right zone"
+        },
+        "wording": "Wording",
+        "wordingPlaceholder": "e.g. Thank you for your visit",
+        "signatureLine": "Signature line",
+        "nameTitle": "Name / title",
+        "date": "Date"
+      },
+      "preview": {
+        "title": "Live Preview",
+        "sampleText": "This is sample content showing how the header and footer will appear on printed reports."
+      }
+    },
+    "reportTypes": {
+      "default": "Default",
+      "patient_bill": "Patient Bill",
+      "vault_report": "Vault Report",
+      "insurance_company_report": "Insurance Company Report",
+      "insurance_patient_report": "Insurance Patient Report",
+      "statistics_report": "Statistics Report",
+      "patient_report": "Patient Report",
+      "patient_detail_report": "Patient Detail Report",
+      "nurse_report": "Nurse Report",
+      "doctor_report": "Doctor Report",
+      "employee_payments_report": "Employee Payments Report",
+      "clock_in_report": "Clock-In Report"
+    },
+    "messages": {
+      "saved": "Settings saved",
+      "error": "Something went wrong. Please try again."
+    }
+  }
+}

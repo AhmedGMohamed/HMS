@@ -25,6 +25,7 @@ import { DataTable } from "@/components/common/DataTable"
 import { EmptyState } from "@/components/common/EmptyState"
 import { ApiError, isNetworkError } from "@/lib/errors"
 import { formatCurrency, formatDate, formatNumber, resolveLocale } from "@/lib/utils"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { formatReportCell } from "@/pages/Vault/report/formatReportCell"
 import {
 	REPORT_COLUMNS,
@@ -67,6 +68,9 @@ function compareValues(a: unknown, b: unknown, kind: string): number {
 export function ReportDialog({ open, reportType, range, data, loading, error, language, onClose, onRetry }: ReportDialogProps) {
 	const { t } = useTranslation()
 	const locale = resolveLocale(language)
+	// Export body is English-only (builder hardcodes `language: "en"`), so the
+	// chrome follows that literal, not the dialog's screen language.
+	const { data: facilityPdf, ensureLogoDataUrl } = useFacilityPdfChrome("vault_report", "en")
 	const [sortState, setSortState] = useState<{ columnId: string; direction: "asc" | "desc" } | null>(null)
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(DEFAULT_REPORT_PAGE_SIZE)
@@ -217,7 +221,10 @@ export function ReportDialog({ open, reportType, range, data, loading, error, la
 					</Button>
 					<Button
 						disabled={!hasData || exporting}
-						onClick={() => void handleExport(() => buildVaultReportPdf({ reportType: reportType, range, rows: data ?? [], t }))}
+						onClick={() => void handleExport(async () => {
+							const fresh = await ensureLogoDataUrl()
+							await buildVaultReportPdf({ reportType: reportType, range, rows: data ?? [], t, facilityPdf: fresh ?? facilityPdf ?? undefined })
+						})}
 					>
 						<PrinterIcon aria-hidden className="size-4" />
 						{t("vault.buttons.exportPdf")}

@@ -23,6 +23,7 @@ import { toast } from "sonner"
 
 import { DataTable } from "@/components/common/DataTable"
 import { formatCurrency, formatDate, resolveLocale } from "@/lib/utils"
+import { useFacilityPdfChrome } from "@/lib/facilityPdf"
 import { DateRangeField } from "@/pages/Reports/components/DateRangeField"
 import { ReportKpiStrip } from "@/pages/Reports/components/ReportKpiStrip"
 import { ReportShell } from "@/pages/Reports/components/ReportShell"
@@ -110,6 +111,10 @@ export function PatientReportTab({
 }: PatientReportTabProps) {
   const { t } = useTranslation()
   const language = useUIStore((state) => state.language) ?? "en"
+  const { data: patientFacilityPdf, ensureLogoDataUrl: ensurePatientLogo } =
+    useFacilityPdfChrome("patient_report", language)
+  const { data: detailFacilityPdf, ensureLogoDataUrl: ensureDetailLogo } =
+    useFacilityPdfChrome("patient_detail_report", language)
   const money = useCallback(
     (value: number) => formatCurrency(value, resolveLocale(language)),
     [language]
@@ -176,7 +181,13 @@ export function PatientReportTab({
     setExporting("pdf")
     try {
       const payload = await exportPatients(filters, paging)
-      await buildPatientReportPdf({ payload, t, language })
+      const fresh = await ensurePatientLogo()
+      await buildPatientReportPdf({
+        payload,
+        t,
+        language,
+        facilityPdf: fresh ?? patientFacilityPdf ?? undefined,
+      })
     } catch {
       toast.error(t("reports.messages.exportError"), {
         duration: Number.POSITIVE_INFINITY,
@@ -208,14 +219,22 @@ export function PatientReportTab({
   const printDetail = useCallback(
     async (detail: PatientReportDetail, admissionId?: number) => {
       try {
-        await buildPatientDetailPdf({ detail, range, t, language, admissionId })
+        const fresh = await ensureDetailLogo()
+        await buildPatientDetailPdf({
+          detail,
+          range,
+          t,
+          language,
+          admissionId,
+          facilityPdf: fresh ?? detailFacilityPdf ?? undefined,
+        })
       } catch {
         toast.error(t("reports.messages.printError"), {
           duration: Number.POSITIVE_INFINITY,
         })
       }
     },
-    [range, t, language]
+    [range, t, language, detailFacilityPdf, ensureDetailLogo]
   )
 
   const handlePrintPatient = useCallback(

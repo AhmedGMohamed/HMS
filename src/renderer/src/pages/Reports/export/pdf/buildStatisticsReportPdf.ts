@@ -20,7 +20,7 @@
 
 import type { TFunction } from "i18next"
 
-import { openPdfShellDoc } from "@/lib/pdfShell"
+import { openPdfShellDoc, type PdfFacilityChrome } from "@/lib/pdfShell"
 import { formatCurrencyEn, formatEnGbDate, formatNumberEn } from "@/lib/pdf/format"
 import {
 	PDF_COLORS,
@@ -44,6 +44,7 @@ export interface BuildStatisticsReportPdfInputs {
 	language: "en" | "ar"
 	/** `snapshot key → PNG data URL`, captured by the tab. */
 	images?: Record<string, string | undefined>
+	facilityPdf?: PdfFacilityChrome
 }
 
 /** Section keys, mirrored from `statisticsChartSnapshot.ts`. */
@@ -586,12 +587,13 @@ export async function buildStatisticsReportPdf({
 	t,
 	language,
 	images,
+	facilityPdf,
 }: BuildStatisticsReportPdfInputs): Promise<void> {
 	await openPdfShellDoc(
 		{
 			title: "Statistics Report",
 			content: statisticsReportDocContent(payload, images),
 		},
-		{ t, language }
+		{ t, language, facilityPdf }
 	)
 }

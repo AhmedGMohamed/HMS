@@ -39,6 +39,13 @@ export const NAV_CONFIG: NavigationItem[] = [
         icon: "Shield",
         url: "/admin/roles",
       },
+      {
+        id: "facility_settings",
+        label: "sidebar.facilitySettings",
+        icon: "Building2",
+        url: "/admin/facility-settings",
+        permission: "manage_settings",
+      },
     ],
   },
   {
