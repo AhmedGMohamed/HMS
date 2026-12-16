@@ -182,7 +182,8 @@ export function buildPdfShellDoc(
   // Two-column header row (POSITIONAL, mirrors the footer zones): the
   // left block (logo + name) stays on the left and the info lines hug the
   // right page border, regardless of document direction. Only the text
-  // rendering of the left block keeps the isRtl alignment handling.
+  // rendering of the left block keeps the isRtl alignment handling. The
+  // right column renders only when there are info lines to show.
   const facilityHeaderAlignment = isRtl ? "right" : "left"
   const facilityHeaderLeftBlock: Array<Record<string, unknown>> = []
   if (showFacilityLogo) {
@@ -224,7 +225,9 @@ export function buildPdfShellDoc(
   const headerBlock: Array<Record<string, unknown> | null> = suppressHeader
     ? []
     : useCustomHeader
-      ? [...customHeaderBlock, subtitleLine ? subtitleLine : null].filter(Boolean)
+      ? [...customHeaderBlock, subtitleLine ? subtitleLine : null].filter(
+          Boolean
+        )
       : [headerLine, subtitleLine ? subtitleLine : null].filter(Boolean)
 
   const titleBlock: Record<string, unknown> = {
@@ -372,14 +375,79 @@ export function buildPdfShellDoc(
   // taller than the legacy band must grow its margin. Line height is
   // approximated as fontSize * 1.2 (Roboto, no explicit lineHeight).
   const lineHeight = (fontSize: number) => fontSize * 1.2
-  // Two-column header row: height is the TALLER column, not the sum.
-  // Left: logo fit-box (48) + name line. Right: info lines. The subtitle,
-  // when present, stacks below the row and still adds its line height.
+  // Two-column header row: height is the TALLEST column, not the sum.
+  // Wrap-aware: pdfmake squeezes the star column (and shrinks the auto
+  // column once the star is at its longest-word minimum) when the row's
+  // desired widths exceed the page, so long names/addresses wrap onto
+  // extra lines that a one-line-per-text estimate would miss — and lines
+  // past the band are discarded by the unbreakable header block. Widths
+  // are estimated at a conservative 0.6em per character; the allocation
+  // mirrors pdfmake's (auto at desired width, star takes the rest, or
+  // star at its longest-word minimum and the auto takes the remainder).
+  // Left: logo fit-box (48) + wrapped name lines. Right: wrapped info
+  // lines (only when they render). The subtitle, when present,
+  // stacks below the row and still adds its line height.
+  const estTextWidth = (text: string, fontSize: number) =>
+    text.length * fontSize * 0.6
+  const estLongestWordWidth = (text: string, fontSize: number) =>
+    text
+      .split(/\s+/)
+      .reduce((max, word) => Math.max(max, word.length), 0) *
+    fontSize *
+    0.6
+  const estLines = (text: string, fontSize: number, columnWidth: number) => {
+    if (!text.trim()) return 0
+    const width = Math.max(
+      columnWidth,
+      estLongestWordWidth(text, fontSize),
+      fontSize
+    )
+    return Math.max(1, Math.ceil(estTextWidth(text, fontSize) / width))
+  }
+  const pageWidthPt = pageOrientation === "landscape" ? 841.89 : 595.28
+  const availableWidth = Math.max(0, pageWidthPt - marginLeft - marginRight)
+  const leftDesiredWidth = Math.max(
+    showFacilityLogo ? 72 : 0,
+    showFacilityName ? estTextWidth(facilityName, facilityNameFontSize) : 0
+  )
+  const rightMinWidth =
+    facilityInfoLines.length > 0
+      ? Math.max(
+          ...facilityInfoLines.map((line) =>
+            estLongestWordWidth(line, facilityInfoFontSize)
+          )
+        )
+      : 0
+  let leftColumnWidth: number
+  let rightColumnWidth: number
+  if (facilityInfoLines.length === 0) {
+    // No right column: the left stack spans the full content width.
+    leftColumnWidth = availableWidth
+    rightColumnWidth = 0
+  } else if (availableWidth - leftDesiredWidth < rightMinWidth) {
+    // The star column cannot shrink below its longest word; it takes that
+    // minimum and the auto left column takes the remainder.
+    rightColumnWidth = Math.min(rightMinWidth, availableWidth)
+    leftColumnWidth = Math.max(0, availableWidth - rightColumnWidth)
+  } else {
+    // Auto left sits at its desired width; the star right takes the rest.
+    leftColumnWidth = Math.min(leftDesiredWidth, availableWidth)
+    rightColumnWidth = Math.max(0, availableWidth - leftColumnWidth)
+  }
   const headerLeftHeight =
     (showFacilityLogo ? 48 : 0) +
-    (showFacilityName ? lineHeight(facilityNameFontSize) : 0)
+    (showFacilityName
+      ? estLines(facilityName, facilityNameFontSize, leftColumnWidth) *
+        lineHeight(facilityNameFontSize)
+      : 0)
   const headerRightHeight =
-    facilityInfoLines.length * lineHeight(facilityInfoFontSize)
+    facilityInfoLines.length > 0
+      ? facilityInfoLines.reduce(
+          (sum, line) =>
+            sum + estLines(line, facilityInfoFontSize, rightColumnWidth),
+          0
+        ) * lineHeight(facilityInfoFontSize)
+      : 0
   const headerNeed = useCustomHeader
     ? Math.min(
         MAX_CUSTOM_CHROME_MARGIN,

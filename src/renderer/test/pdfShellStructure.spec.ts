@@ -36,13 +36,17 @@ type HeaderColumn = {
   stack: Array<Record<string, unknown>>
 }
 
-function headerColumns(
-  doc: Record<string, unknown>
-): HeaderColumn[] | null {
-  const header = doc.header as {
-    stack: Array<Record<string, unknown>>
-  }
-  const first = header.stack[0]
+type HeaderNode = {
+  stack: Array<Record<string, unknown>>
+  margin: Margins
+}
+
+function headerNodeOf(doc: Record<string, unknown>): HeaderNode {
+  return doc.header as HeaderNode
+}
+
+function headerColumns(doc: Record<string, unknown>): HeaderColumn[] | null {
+  const first = headerNodeOf(doc).stack[0]
   return Array.isArray(first?.columns)
     ? (first.columns as HeaderColumn[])
     : null
@@ -88,8 +92,12 @@ describe("buildPdfShellDoc structure", () => {
     const doc = buildDoc()
 
     expect(marginsOf(doc)).toEqual([40, 50, 40, 40])
-    const content = doc.content as unknown[]
+    // Legacy header stays a static node.
+    expect(typeof doc.header).toBe("object")
+    const content = doc.content as Array<Record<string, unknown>>
     expect(content).toHaveLength(2)
+    // Legacy path is byte-identical: the title stays in the content flow.
+    expect(content[0]?.text).toBe("Test Report")
     expect(content.every((node) => typeof node !== "function")).toBe(true)
   })
 
@@ -100,33 +108,105 @@ describe("buildPdfShellDoc structure", () => {
       ...identity,
     })
     const margins = marginsOf(doc)
-    const header = doc.header as {
-      stack: Array<Record<string, unknown>>
-      margin: Margins
-    }
-
+    // Custom header is a static node: the letterhead repeats unchanged on
+    // every page.
+    expect(typeof doc.header).toBe("object")
+    const header = headerNodeOf(doc)
     expect(header.margin).toEqual([40, 10, 40, 0])
 
-    // Two-column header row: left block (logo + name) stays left, info
+    // Two-column header row: left block (logo + name) stays left, the info
     // lines hug the right border positionally.
     const columns = headerColumns(doc)
     expect(columns).toHaveLength(2)
-    expect(columns?.[0]?.width).toBe("auto")
-    expect(columns?.[1]?.width).toBe("*")
+    expect(columns?.map((column) => column.width)).toEqual(["auto", "*"])
     expect(columns?.[0]?.stack[0]?.fit).toEqual([72, 48])
+    expect(columns?.[0]?.stack[1]?.text).toBe(identity.facilityName)
     const infoStack = columns?.[1]?.stack ?? []
+    // The 3 info lines, all right-aligned and muted at the info font size.
     expect(infoStack).toHaveLength(3)
+    expect(infoStack[0]?.text).toBe(identity.phone)
+    expect(infoStack[0]?.fontSize).toBe(8)
+    expect(infoStack[0]?.color).toBe("#94a3b8")
     expect(
       infoStack.every((node) => node.alignment === "right")
     ).toBe(true)
     expect(infoStack[infoStack.length - 1]?.alignment).toBe("right")
 
-    // Header row height is the taller column, not the sum: left is logo
-    // fit-box (48) + name line (11 * 1.2) = 61.2; right is 3 info lines
-    // (8 * 1.2 each) = 28.8. Need = 10 inset + 61.2 + 10 gap = 81.2 -> 82.
+    // The report title stays in the content flow, ahead of the caller body.
+    const content = doc.content as Array<Record<string, unknown>>
+    expect(content).toHaveLength(2)
+    expect(content[0]?.text).toBe("Test Report")
+    expect(content[1]?.text).toBe("Body")
+
+    // Estimator: two-column row height is the tallest column, not the sum.
+    // Left is logo fit-box (48) + name line (11 * 1.2) = 61.2; right is 3
+    // info lines (8 * 1.2 each) = 28.8. Need = 10 inset + 61.2 + 10 gap =
+    // 81.2 -> 82.
     const rowHeight = Math.max(48 + 11 * 1.2, 3 * 8 * 1.2)
     expect(margins[1]).toBe(82)
+    // Regression guard: the top band must cover inset + full row + gap,
+    // otherwise pdfmake discards header lines past the band.
+    expect(margins[1]).toBeGreaterThanOrEqual(
+      Math.ceil(10 + rowHeight + 10)
+    )
     expect(header.margin[1] + rowHeight).toBeLessThanOrEqual(margins[1])
+  })
+
+  it("long facility strings wrap: estimator covers the wrapped column heights", () => {
+    const doc = buildPdfShellDoc(
+      {
+        title: "Patient Billing Statement Report",
+        content: [{ text: "Body" }],
+      },
+      {
+        t,
+        language: "en",
+        facilityPdf: {
+          header: fullHeader,
+          footer: null,
+          facilityName:
+            "Al Amal Specialist Hospital and Medical Center Cairo Egypt",
+          phone: identity.phone,
+          address:
+            "12 Nile Street Corniche El Nil Garden City Cairo Egypt 11451 Building 7 Floor 3",
+          taxRegistrationNo: identity.taxRegistrationNo,
+          logoDataUrl: identity.logoDataUrl,
+        },
+      }
+    )
+    const margins = marginsOf(doc)
+
+    // Wrap-aware estimate (0.6em/char, A4 portrait available 515.28pt):
+    // the 58-char name desires 382.8 and the 79-char address desires 379.2.
+    // The auto left column keeps its desired 382.8 and the star right
+    // column takes the remaining 132.48 (>= its 52.8 longest word), so the
+    // address wraps to 3 lines: right column = phone 1 + address 3 + tax 1
+    // = 5 lines * 9.6 = 48. The left column still dominates at 48 + 13.2 =
+    // 61.2 -> need = 10 + 61.2 + 10 = 81.2 -> 82. Without wrap awareness
+    // the right column would read 3 lines (28.8), so the guard below pins
+    // the row height the wrapped estimate must cover (max(61.2, 48) =
+    // 61.2).
+    const rowHeight = Math.max(48 + 11 * 1.2, 5 * 8 * 1.2)
+    expect(margins[1]).toBe(82)
+    expect(margins[1]).toBeGreaterThanOrEqual(
+      Math.ceil(10 + rowHeight + 10)
+    )
+
+    // Static header node: the letterhead repeats unchanged.
+    expect(typeof doc.header).toBe("object")
+    const columns = headerColumns(doc) ?? []
+    expect(columns).toHaveLength(2)
+    const headerNodes = columns.flatMap((column) => column.stack)
+    expect(headerNodes[0]?.fit).toEqual([72, 48])
+    expect(
+      headerNodes.some((node) =>
+        String(node.text ?? "").includes("Al Amal Specialist")
+      )
+    ).toBe(true)
+
+    // Title stays in the content flow.
+    const content = doc.content as Array<Record<string, unknown>>
+    expect(content[0]?.text).toBe("Patient Billing Statement Report")
   })
 
   it("custom header without info renders a single left stack (no columns)", () => {
@@ -136,15 +216,19 @@ describe("buildPdfShellDoc structure", () => {
       ...identity,
     })
     const margins = marginsOf(doc)
-    const header = doc.header as {
-      stack: Array<Record<string, unknown>>
-      margin: Margins
-    }
+    expect(typeof doc.header).toBe("object")
+    const header = headerNodeOf(doc)
 
-    expect(headerColumns(doc)).toBeNull()
+    expect(header.margin).toEqual([40, 10, 40, 0])
     expect(header.stack).toHaveLength(2)
+    // No info lines -> no right column and no caption label.
+    expect(headerColumns(doc)).toBeNull()
     expect(header.stack[0]?.fit).toEqual([72, 48])
     expect(header.stack[1]?.text).toBe(identity.facilityName)
+    // The report title stays in the content flow.
+    const content = doc.content as Array<Record<string, unknown>>
+    expect(content).toHaveLength(2)
+    expect(content[0]?.text).toBe("Test Report")
     // Top margin reflects only logo + name:
     // 10 inset + max(48 + 11 * 1.2, 0) + 10 gap = 81.2 -> 82.
     expect(margins[1]).toBe(82)
