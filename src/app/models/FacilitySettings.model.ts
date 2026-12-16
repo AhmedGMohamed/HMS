@@ -272,7 +272,9 @@ export class FacilitySettingsModel {
 
 		const result = await query(sql, values);
 
-		// Stale-extension leftover (e.g. PNG replaced by JPG): best-effort unlink.
+		// Previous logo (UUID replaces, incl. the old stale-extension case
+		// of e.g. PNG replaced by JPG): best-effort unlink so replaces
+		// don't accumulate orphaned files.
 		const previousFile = resolveFacilityLogoFile(previous?.logo_path);
 		if (previousFile && previous?.logo_path !== fileName) {
 			try {

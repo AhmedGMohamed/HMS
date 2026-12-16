@@ -10,6 +10,10 @@ import {
 	PdfReportSettingsRow,
 	REPORT_TYPES
 } from "../../utils/types/facility.js";
+import {
+	generateLogoFileName,
+	resolveFacilityLogoFile
+} from "../../utils/uploads.js";
 import { TestData, dbHelper } from "../helpers/db.helper.js";
 
 const HEADER_A: HeaderConfig = {
@@ -312,6 +316,53 @@ describe("FacilitySettingsModel", () => {
 			);
 			expect(pub.has_logo).toBeFalse();
 			expect(pub.logo_updated_at).toBeNull();
+		});
+	});
+
+	describe("resolveFacilityLogoFile (pure)", () => {
+		const uuidPng = "123e4567-e89b-42d3-a456-426614174000.png";
+		const uuidJpg = "123e4567-e89b-42d3-a456-426614174000.jpg";
+
+		it("accepts UUID .png/.jpg names with the matching content type", () => {
+			const png = resolveFacilityLogoFile(uuidPng);
+			expect(png).not.toBeNull();
+			expect(png!.contentType).toBe("image/png");
+			expect(png!.absPath.endsWith(uuidPng)).toBeTrue();
+
+			const jpg = resolveFacilityLogoFile(uuidJpg);
+			expect(jpg).not.toBeNull();
+			expect(jpg!.contentType).toBe("image/jpeg");
+			expect(jpg!.absPath.endsWith(uuidJpg)).toBeTrue();
+		});
+
+		it("still accepts the two legacy fixed names (case-insensitive)", () => {
+			expect(resolveFacilityLogoFile("facility-logo.png")!.contentType).toBe(
+				"image/png"
+			);
+			expect(resolveFacilityLogoFile("facility-logo.jpg")!.contentType).toBe(
+				"image/jpeg"
+			);
+			expect(resolveFacilityLogoFile("FACILITY-LOGO.PNG")!.contentType).toBe(
+				"image/png"
+			);
+		});
+
+		it("rejects traversal, unsupported extensions, and empty names", () => {
+			expect(resolveFacilityLogoFile("../../secret.txt")).toBeNull();
+			expect(resolveFacilityLogoFile("facility-logo.gif")).toBeNull();
+			expect(resolveFacilityLogoFile("")).toBeNull();
+			expect(resolveFacilityLogoFile(null)).toBeNull();
+			expect(resolveFacilityLogoFile(undefined)).toBeNull();
+		});
+
+		it("generateLogoFileName produces a UUID name with the given extension", () => {
+			const pattern =
+				/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$/;
+			expect(generateLogoFileName("png")).toMatch(pattern);
+			expect(generateLogoFileName("png").endsWith(".png")).toBeTrue();
+			expect(generateLogoFileName("jpg")).toMatch(pattern);
+			expect(generateLogoFileName("jpg").endsWith(".jpg")).toBeTrue();
+			expect(generateLogoFileName("png")).not.toBe(generateLogoFileName("png"));
 		});
 	});
 

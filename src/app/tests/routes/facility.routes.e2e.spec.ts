@@ -4,9 +4,13 @@ import path from "path";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { createApp } from "../../app.js";
+import FacilitySettingsModel from "../../models/FacilitySettings.model.js";
 import { dbHelper, TestData } from "../helpers/db.helper.js";
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+const UUID_LOGO_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$/;
 
 function pngBuffer(size = 128): Buffer {
 	const buffer = Buffer.alloc(size);
@@ -457,8 +461,10 @@ const BILL_HEADER = {
 				expect(uploaded.status).toBe(200);
 				expect(uploaded.body.has_logo).toBeTrue();
 				expect(uploaded.body.logo_updated_at).toBeTruthy();
+				const stored = await FacilitySettingsModel.getFacilitySettings();
+				expect(stored?.logo_path ?? "").toMatch(UUID_LOGO_PATTERN);
 				expect(
-					fs.existsSync(path.join(uploadsDir, "facility-logo.png"))
+					fs.existsSync(path.join(uploadsDir, stored!.logo_path!))
 				).toBeTrue();
 
 				const fetched = await plain(request(app).get("/api/facility/logo"));
@@ -478,6 +484,34 @@ const BILL_HEADER = {
 				expect(cached.status).toBe(304);
 			});
 
+			it("second POST /logo replaces the UUID file, leaving exactly one logo on disk", async () => {
+				const first = await settingsMgr(
+					request(app)
+						.post("/api/facility/logo")
+						.attach("logo", pngBuffer(128), "logo.png")
+				);
+				expect(first.status).toBe(200);
+				const firstName = (await FacilitySettingsModel.getFacilitySettings())
+					?.logo_path;
+				expect(firstName ?? "").toMatch(UUID_LOGO_PATTERN);
+				expect(fs.existsSync(path.join(uploadsDir, firstName!))).toBeTrue();
+
+				const second = await settingsMgr(
+					request(app)
+						.post("/api/facility/logo")
+						.attach("logo", pngBuffer(256), "logo.png")
+				);
+				expect(second.status).toBe(200);
+				const secondName = (
+					await FacilitySettingsModel.getFacilitySettings()
+				)?.logo_path;
+				expect(secondName ?? "").toMatch(UUID_LOGO_PATTERN);
+				expect(secondName).not.toBe(firstName);
+				expect(fs.existsSync(path.join(uploadsDir, firstName!))).toBeFalse();
+				expect(fs.existsSync(path.join(uploadsDir, secondName!))).toBeTrue();
+				expect(fs.readdirSync(uploadsDir)).toEqual([secondName]);
+			});
+
 			it("GET /logo returns 404 'No logo uploaded' when unset", async () => {
 				const res = await admin(request(app).get("/api/facility/logo"));
 				expect(res.status).toBe(404);
@@ -491,14 +525,17 @@ const BILL_HEADER = {
 						.attach("logo", pngBuffer(), "logo.png")
 				);
 				expect(uploaded.status).toBe(200);
+				const storedName = (await FacilitySettingsModel.getFacilitySettings())
+					?.logo_path;
+				expect(storedName ?? "").toMatch(UUID_LOGO_PATTERN);
+				expect(fs.existsSync(path.join(uploadsDir, storedName!))).toBeTrue();
 
 				const deleted = await admin(
 					request(app).delete("/api/facility/logo")
 				);
 				expect(deleted.status).toBe(204);
-				expect(
-					fs.existsSync(path.join(uploadsDir, "facility-logo.png"))
-				).toBeFalse();
+				expect(fs.existsSync(path.join(uploadsDir, storedName!))).toBeFalse();
+				expect(fs.readdirSync(uploadsDir)).toEqual([]);
 
 				const fetched = await admin(request(app).get("/api/facility/logo"));
 				expect(fetched.status).toBe(404);

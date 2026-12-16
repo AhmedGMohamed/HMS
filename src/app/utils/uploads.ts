@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import multer from "multer";
@@ -23,13 +24,25 @@ const FACILITY_LOGO_CONTENT_TYPES: Record<string, string> = {
 	"facility-logo.jpg": "image/jpeg"
 };
 
+const UUID_LOGO_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$/i;
+
+export function generateLogoFileName(ext: "png" | "jpg"): string {
+	return `${crypto.randomUUID()}.${ext}`;
+}
+
 export function resolveFacilityLogoFile(
 	logoPath: string | null | undefined
 ): { absPath: string; contentType: string } | null {
 	if (!logoPath) {
 		return null;
 	}
-	const contentType = FACILITY_LOGO_CONTENT_TYPES[logoPath];
+	let contentType = FACILITY_LOGO_CONTENT_TYPES[logoPath.toLowerCase()];
+	if (!contentType && UUID_LOGO_PATTERN.test(logoPath)) {
+		contentType = logoPath.toLowerCase().endsWith(".png")
+			? "image/png"
+			: "image/jpeg";
+	}
 	if (!contentType) {
 		return null;
 	}

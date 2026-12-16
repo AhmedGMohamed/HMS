@@ -11,7 +11,10 @@ import {
 	REPORT_TYPES,
 	UpdatePdfReportSettingsDTO
 } from "../utils/types/facility.js";
-import { ensureUploadsDir } from "../utils/uploads.js";
+import {
+	ensureUploadsDir,
+	generateLogoFileName
+} from "../utils/uploads.js";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -104,9 +107,9 @@ export class FacilitySettingsController {
 
 			let fileName: string;
 			if (isPng(file.buffer)) {
-				fileName = "facility-logo.png";
+				fileName = generateLogoFileName("png");
 			} else if (isJpeg(file.buffer)) {
-				fileName = "facility-logo.jpg";
+				fileName = generateLogoFileName("jpg");
 			} else {
 				res.status(415).json({
 					error: "Unsupported file type. Upload a PNG or JPG image."
