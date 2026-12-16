@@ -33,12 +33,14 @@ export interface FooterZone {
 
 export interface PdfFooterConfig {
   zones: FooterZone[]
+  fontSize?: number | null
 }
 
 export interface PdfHeaderConfig {
   showLogo: boolean
   showName: boolean
   showFacilityInfo: boolean
+  fontSize?: number | null
 }
 
 /** Locale-aware facility name: Arabic name in Arabic UI, else English, each falling back to the other. */

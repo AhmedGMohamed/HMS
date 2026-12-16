@@ -68,7 +68,9 @@ export interface PdfShellOptions {
    * Page margins `[left, top, right, bottom]` in pt. Default
    * `[40, 50, 40, 40]` (top is raised for the header strip). The header and
    * footer alignment follow these values so a custom margin cannot push the
-   * brand off the page.
+   * brand off the page. With facility chrome, the top/bottom values act as
+   * a floor: a custom header/footer that needs a taller band grows its
+   * margin (see the estimator in `buildPdfShellDoc`).
    */
   pageMargins?: [number, number, number, number]
   /**
@@ -79,6 +81,17 @@ export interface PdfShellOptions {
 }
 
 const DEFAULT_PAGE_MARGINS: [number, number, number, number] = [40, 50, 40, 40]
+
+/** Inset between the page edge and a custom facility header strip. */
+const HEADER_TOP_INSET = 10
+/** Breathing room between a custom header strip and the body content. */
+const HEADER_BOTTOM_GAP = 10
+/** Top margin carried by the footer node itself (inside the bottom band). */
+const FOOTER_TOP_MARGIN = 18
+/** Breathing room between footer content and the body content. */
+const FOOTER_BOTTOM_GAP = 8
+/** Upper bound for either dynamically grown chrome band. */
+const MAX_CUSTOM_CHROME_MARGIN = 200
 
 /**
  * Build the full docDefinition. Layout, top → bottom:
@@ -108,7 +121,7 @@ export function buildPdfShellDoc(
     facilityPdf,
   } = options
   const isRtl = language === "ar"
-  const [marginLeft, marginTop, marginRight] = pageMargins
+  const [marginLeft, marginTop, marginRight, marginBottom] = pageMargins
 
   /** Pdfmake node reference: a single header line with the brand.
    *  Future hook: replace text with `<HmsLogo>` SVG by passing an
@@ -139,6 +152,11 @@ export function buildPdfShellDoc(
   // the legacy brand line must not reappear. A facility with no identity
   // at all keeps the legacy brand header (unconfigured fallback).
   const facilityHeader = facilityPdf?.header ?? null
+  const headerFontSize = facilityHeader?.fontSize ?? null
+  const facilityNameFontSize = headerFontSize ?? 11
+  const facilityInfoFontSize = headerFontSize
+    ? Math.max(6, headerFontSize - 3)
+    : 8
   const facilityLogoDataUrl = facilityPdf?.logoDataUrl ?? null
   const facilityName = facilityPdf?.facilityName ?? ""
   const facilityInfoLines = facilityHeader?.showFacilityInfo
@@ -161,31 +179,46 @@ export function buildPdfShellDoc(
     !!facilityHeader && hasFacilityIdentity && !hasRenderedHeaderElements
   const useCustomHeader = !!facilityHeader && hasRenderedHeaderElements
 
+  // Two-column header row (POSITIONAL, mirrors the footer zones): the
+  // left block (logo + name) stays on the left and the info lines hug the
+  // right page border, regardless of document direction. Only the text
+  // rendering of the left block keeps the isRtl alignment handling.
   const facilityHeaderAlignment = isRtl ? "right" : "left"
-  const customHeaderBlock: Array<Record<string, unknown>> = []
+  const facilityHeaderLeftBlock: Array<Record<string, unknown>> = []
   if (showFacilityLogo) {
-    customHeaderBlock.push({
+    facilityHeaderLeftBlock.push({
       image: facilityLogoDataUrl,
-      fit: [40, 40],
+      fit: [72, 48],
       alignment: facilityHeaderAlignment,
     })
   }
   if (showFacilityName) {
-    customHeaderBlock.push({
+    facilityHeaderLeftBlock.push({
       text: facilityName,
       style: "facilityHeader",
+      fontSize: facilityNameFontSize,
       alignment: facilityHeaderAlignment,
       margin: [0, 0, 0, 0],
     })
   }
-  for (const line of facilityInfoLines) {
-    customHeaderBlock.push({
+  const facilityHeaderInfoBlock: Array<Record<string, unknown>> =
+    facilityInfoLines.map((line) => ({
       text: line,
-      alignment: facilityHeaderAlignment,
-      fontSize: 8,
+      alignment: "right",
+      fontSize: facilityInfoFontSize,
       color: "#94a3b8",
       margin: [0, 0, 0, 0],
+    }))
+  const customHeaderBlock: Array<Record<string, unknown>> = []
+  if (facilityHeaderInfoBlock.length > 0) {
+    customHeaderBlock.push({
+      columns: [
+        { width: "auto", stack: facilityHeaderLeftBlock },
+        { width: "*", stack: facilityHeaderInfoBlock },
+      ],
     })
+  } else {
+    customHeaderBlock.push(...facilityHeaderLeftBlock)
   }
 
   const headerBlock: Array<Record<string, unknown> | null> = suppressHeader
@@ -211,9 +244,12 @@ export function buildPdfShellDoc(
   }
 
   // Facility footer (S7): zone columns stay fixed left/center/right (they
-  // do NOT flip in RTL); text inside a cell aligns by document direction
-  // (the center zone stays centered).
+  // do NOT flip in RTL); text inside a cell aligns POSITIONALLY —
+  // left zone flush left, center centered, right zone flush right —
+  // independent of document direction.
   const facilityFooter = facilityPdf?.footer ?? null
+  const facilityFooterFontSize = facilityFooter?.fontSize ?? null
+  const facilityFooterZoneFontSize = facilityFooterFontSize ?? 8
   const facilityFooterDate = new Intl.DateTimeFormat(
     language === "ar" ? "ar-EG" : "en-GB",
     { day: "2-digit", month: "2-digit", year: "numeric" }
@@ -222,13 +258,13 @@ export function buildPdfShellDoc(
   const facilityZoneCell = (
     zone: FooterZone | undefined
   ): Record<string, unknown> => {
-    const alignment =
-      zone?.position === "center" ? "center" : isRtl ? "right" : "left"
+    const alignment = zone?.position ?? "left"
     const stack: Array<Record<string, unknown>> = []
     if (zone?.wording?.trim()) {
       stack.push({
         text: zone.wording,
         style: "facilityFooterZone",
+        fontSize: facilityFooterZoneFontSize,
         alignment,
         margin: [0, 0, 0, 0],
       })
@@ -237,6 +273,7 @@ export function buildPdfShellDoc(
       stack.push({
         text: "____________________",
         style: "facilityFooterZone",
+        fontSize: facilityFooterZoneFontSize,
         alignment,
         margin: [0, 0, 0, 0],
       })
@@ -245,6 +282,7 @@ export function buildPdfShellDoc(
       stack.push({
         text: zone.nameTitle,
         style: "facilityFooterZone",
+        fontSize: facilityFooterZoneFontSize,
         alignment,
         margin: [0, 0, 0, 0],
       })
@@ -253,6 +291,7 @@ export function buildPdfShellDoc(
       stack.push({
         text: facilityFooterDate,
         style: "facilityFooterZone",
+        fontSize: facilityFooterZoneFontSize,
         alignment,
         margin: [0, 0, 0, 0],
       })
@@ -312,7 +351,7 @@ export function buildPdfShellDoc(
                 : [{ width: "*", ...footerCreditLine }],
             },
           ],
-          margin: [marginLeft, 18, marginRight, 0],
+          margin: [marginLeft, FOOTER_TOP_MARGIN, marginRight, 0],
         }
       }
 
@@ -323,26 +362,77 @@ export function buildPdfShellDoc(
             { width: "auto", ...footerPageArea },
           ]
           : [{ width: "*", ...footerBrandLine }],
-        margin: [marginLeft, 18, marginRight, 0],
+        margin: [marginLeft, FOOTER_TOP_MARGIN, marginRight, 0],
       }
     }
 
-  const content: unknown[] = [
-    titleBlock,
-    ...inputs.content,
-    footerBlock
+  // Dynamic chrome bands (facilityPdf only). pdfmake bounds the repeatable
+  // header to pageMargins.top and the footer to pageMargins.bottom and
+  // discards anything that paginates past the band, so a custom strip
+  // taller than the legacy band must grow its margin. Line height is
+  // approximated as fontSize * 1.2 (Roboto, no explicit lineHeight).
+  const lineHeight = (fontSize: number) => fontSize * 1.2
+  // Two-column header row: height is the TALLER column, not the sum.
+  // Left: logo fit-box (48) + name line. Right: info lines. The subtitle,
+  // when present, stacks below the row and still adds its line height.
+  const headerLeftHeight =
+    (showFacilityLogo ? 48 : 0) +
+    (showFacilityName ? lineHeight(facilityNameFontSize) : 0)
+  const headerRightHeight =
+    facilityInfoLines.length * lineHeight(facilityInfoFontSize)
+  const headerNeed = useCustomHeader
+    ? Math.min(
+        MAX_CUSTOM_CHROME_MARGIN,
+        HEADER_TOP_INSET +
+          Math.max(headerLeftHeight, headerRightHeight) +
+          (subtitleLine ? lineHeight(8) : 0) +
+          HEADER_BOTTOM_GAP
+      )
+    : DEFAULT_PAGE_MARGINS[1]
+  const footerZoneHeight = (zone: FooterZone | undefined): number => {
+    if (!zone) return 0
+    const zoneLineHeight = lineHeight(facilityFooterZoneFontSize)
+    const wordingLines = zone.wording?.trim()
+      ? Math.max(1, Math.ceil(zone.wording.trim().length / 40))
+      : 0
+    return (
+      wordingLines * zoneLineHeight +
+      (zone.showSignatureLine ? zoneLineHeight : 0) +
+      (zone.nameTitle?.trim() ? zoneLineHeight : 0) +
+      (zone.showDate ? zoneLineHeight : 0)
+    )
+  }
+  const footerNeed = facilityFooter
+    ? Math.min(
+        MAX_CUSTOM_CHROME_MARGIN,
+        Math.max(0, ...(facilityFooter.zones ?? []).map(footerZoneHeight)) +
+          FOOTER_TOP_MARGIN +
+          6 + // zone table padding
+          12 + // credit row
+          FOOTER_BOTTOM_GAP
+      )
+    : DEFAULT_PAGE_MARGINS[3]
+  const effectivePageMargins: [number, number, number, number] = [
+    marginLeft,
+    Math.max(marginTop, DEFAULT_PAGE_MARGINS[1], Math.ceil(headerNeed)),
+    marginRight,
+    Math.max(marginBottom, DEFAULT_PAGE_MARGINS[3], Math.ceil(footerNeed)),
   ]
+
+  const content: unknown[] = [titleBlock, ...inputs.content]
 
   return {
     header: {
       stack: headerBlock,
-      margin: [marginLeft, marginTop - 10, 0, 0]
+      margin: useCustomHeader
+        ? [marginLeft, HEADER_TOP_INSET, marginRight, 0]
+        : [marginLeft, effectivePageMargins[1] - 10, 0, 0],
     },
     content,
     footer: footerBlock,
     pageSize: "A4",
     pageOrientation,
-    pageMargins,
+    pageMargins: effectivePageMargins,
     defaultStyle: { fontSize: 9, noWrap: false },
     styles: {
       brand: { fontSize: 8, bold: true, color: "#475569" },
@@ -352,8 +442,15 @@ export function buildPdfShellDoc(
       zebraHeader: { fillColor: "#f0f0f0" },
       zebraRow: { fillColor: "#f9f9f9" },
       noBorders: {},
-      facilityHeader: { fontSize: 11, bold: true, color: "#0f172a" },
-      facilityFooterZone: { fontSize: 8, color: "#475569" },
+      facilityHeader: {
+        fontSize: facilityNameFontSize,
+        bold: true,
+        color: "#0f172a",
+      },
+      facilityFooterZone: {
+        fontSize: facilityFooterZoneFontSize,
+        color: "#475569",
+      },
     },
     /** pdfmake primitives; populated at runtime. The shell exposes
      *  these as placeholders so callers don't need to know about
