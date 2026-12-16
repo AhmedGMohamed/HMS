@@ -79,7 +79,7 @@ export function SidebarAppHeader() {
           onClick={toggleSidebar}
           aria-label={t("sidebar.toggleSidebar")}
           className={cn(
-            "peer absolute inset-0 m-auto size-8",
+            "peer absolute inset-0 m-auto size-8 shrink-0",
             "pointer-events-none opacity-0 transition-opacity duration-150 ease-out",
             "group-hover:pointer-events-auto group-hover:opacity-100",
             "focus-visible:pointer-events-auto focus-visible:opacity-100"
@@ -94,7 +94,7 @@ export function SidebarAppHeader() {
           the trigger has keyboard focus. */}
       <div
         className={cn(
-          "flex flex-1 items-center gap-2 transition-opacity duration-150 ease-out",
+          "flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-150 ease-out",
           isCollapsed && "flex-none justify-center",
           isCollapsed &&
             "group-hover:pointer-events-none group-hover:opacity-0",
@@ -124,7 +124,7 @@ export function SidebarAppHeader() {
                   {facilityName}
                 </span>
               )}
-              <span className="text-[10px] leading-tight text-text-secondary">
+              <span className="truncate text-[10px] leading-tight text-text-secondary">
                 {t("common.poweredBy")} <HmsWordmark />
               </span>
             </div>
