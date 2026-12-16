@@ -342,6 +342,65 @@ const BILL_HEADER = {
 				}
 			});
 
+			it("accepts font_size in header and footer configs (round-trips) and rejects out-of-range values", async () => {
+				const res = await admin(
+					request(app)
+						.put("/api/facility/pdf-settings/patient_bill")
+						.send({
+							enabled: true,
+							header_config: { ...DEFAULT_HEADER, font_size: 14 },
+							footer_config: {
+								...footerConfig("font footer"),
+								font_size: 14
+							}
+						})
+				);
+				expect(res.status).toBe(200);
+				expect(res.body.header_config.font_size).toBe(14);
+				expect(res.body.footer_config.font_size).toBe(14);
+
+				const resolved = await admin(
+					request(app).get("/api/facility/pdf-settings")
+				);
+				expect(resolved.status).toBe(200);
+				const bill = resolved.body.reports.find(
+					(row: { report_type: string }) =>
+						row.report_type === "patient_bill"
+				);
+				expect(bill.header_config.font_size).toBe(14);
+				expect(bill.footer_config.font_size).toBe(14);
+
+				const badBodies = [
+					{
+						header_config: { ...DEFAULT_HEADER, font_size: 5 }
+					},
+					{
+						header_config: { ...DEFAULT_HEADER, font_size: 25 }
+					},
+					{
+						footer_config: {
+							...footerConfig("font footer"),
+							font_size: 5
+						}
+					},
+					{
+						footer_config: {
+							...footerConfig("font footer"),
+							font_size: 25
+						}
+					}
+				];
+				for (const body of badBodies) {
+					const bad = await admin(
+						request(app)
+							.put("/api/facility/pdf-settings/patient_bill")
+							.send(body)
+					);
+					expect(bad.status).toBe(400);
+					expect(bad.body.error).toContain("Invalid pdf settings");
+				}
+			});
+
 			it("returns 404 for an unknown report type slug", async () => {
 				const res = await admin(
 					request(app)

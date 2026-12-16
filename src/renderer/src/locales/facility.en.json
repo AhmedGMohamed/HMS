@@ -36,11 +36,13 @@
       "override": "Override",
       "resetToDefault": "Reset to default",
       "resetAll": "Reset all to default",
+      "fontSizeDefault": "Default",
       "header": {
         "title": "Header",
         "showLogo": "Show logo",
         "showName": "Show facility name",
-        "showFacilityInfo": "Show facility info (phone, address, tax ID)"
+        "showFacilityInfo": "Show facility info (phone, address, tax ID)",
+        "fontSize": "Text size"
       },
       "footer": {
         "title": "Footer",
@@ -53,7 +55,8 @@
         "wordingPlaceholder": "e.g. Thank you for your visit",
         "signatureLine": "Signature line",
         "nameTitle": "Name / title",
-        "date": "Date"
+        "date": "Date",
+        "fontSize": "Text size"
       },
       "preview": {
         "title": "Live Preview",

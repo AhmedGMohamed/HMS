@@ -8,6 +8,7 @@ export interface HeaderConfig {
 	show_logo: boolean;
 	show_name: boolean;
 	show_facility_info: boolean;
+	font_size?: number | null;
 }
 
 export interface FooterZone {
@@ -20,6 +21,7 @@ export interface FooterZone {
 
 export interface FooterConfig {
 	zones: FooterZone[];
+	font_size?: number | null;
 }
 
 // Canonical report-type slugs, mirroring the PdfReportSettings CHECK
@@ -101,7 +103,8 @@ export interface UpdatePdfReportSettingsDTO {
 export const headerConfigSchema = z.strictObject({
 	show_logo: z.boolean(),
 	show_name: z.boolean(),
-	show_facility_info: z.boolean()
+	show_facility_info: z.boolean(),
+	font_size: z.number().int().min(6).max(24).nullable().optional()
 });
 
 export const footerZoneSchema = z.strictObject({
@@ -113,7 +116,10 @@ export const footerZoneSchema = z.strictObject({
 });
 
 export const footerConfigSchema = z
-	.strictObject({ zones: z.array(footerZoneSchema).length(3) })
+	.strictObject({
+		zones: z.array(footerZoneSchema).length(3),
+		font_size: z.number().int().min(6).max(24).nullable().optional()
+	})
 	.refine(
 		(f) => new Set(f.zones.map((zone) => zone.position)).size === 3,
 		{ message: "zones must contain left, center and right exactly once" }

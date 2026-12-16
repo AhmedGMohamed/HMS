@@ -229,7 +229,12 @@ export class FacilitySettingsController {
 						show_signature_line: zone.show_signature_line,
 						name_title: zone.name_title ?? null,
 						show_date: zone.show_date
-					}))
+					})),
+					// Preserve absent vs explicit null: absent stays omitted
+					// so configs written before font_size existed are unchanged.
+					...(footerConfig.font_size !== undefined
+						? { font_size: footerConfig.font_size }
+						: {})
 				};
 			}
 			const dto: UpdatePdfReportSettingsDTO = {

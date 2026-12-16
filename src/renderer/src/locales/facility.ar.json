@@ -36,11 +36,13 @@
       "override": "تخصيص",
       "resetToDefault": "إعادة تعيين للافتراضي",
       "resetAll": "إعادة تعيين الكل للافتراضي",
+      "fontSizeDefault": "افتراضي",
       "header": {
         "title": "الترويسة",
         "showLogo": "إظهار الشعار",
         "showName": "إظهار اسم المنشأة",
-        "showFacilityInfo": "إظهار بيانات المنشأة (الهاتف، العنوان، الرقم الضريبي)"
+        "showFacilityInfo": "إظهار بيانات المنشأة (الهاتف، العنوان، الرقم الضريبي)",
+        "fontSize": "حجم النص"
       },
       "footer": {
         "title": "التذييل",
@@ -53,7 +55,8 @@
         "wordingPlaceholder": "مثال: شكراً لزيارتكم",
         "signatureLine": "سطر التوقيع",
         "nameTitle": "الاسم / المسمى الوظيفي",
-        "date": "التاريخ"
+        "date": "التاريخ",
+        "fontSize": "حجم النص"
       },
       "preview": {
         "title": "معاينة مباشرة",

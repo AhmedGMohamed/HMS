@@ -46,10 +46,13 @@ const REPORT_TYPES: ReportType[] = [
 
 const ZONE_POSITIONS: FooterZone["position"][] = ["left", "center", "right"]
 
+const FONT_SIZE_OPTIONS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24] as const
+
 const FALLBACK_HEADER: PdfHeaderConfig = {
   showLogo: true,
   showName: true,
   showFacilityInfo: true,
+  fontSize: null,
 }
 
 function emptyZone(position: FooterZone["position"]): FooterZone {
@@ -63,7 +66,10 @@ function emptyZone(position: FooterZone["position"]): FooterZone {
 }
 
 function emptyFooterConfig(): PdfFooterConfig {
-  return { zones: ZONE_POSITIONS.map((position) => emptyZone(position)) }
+  return {
+    zones: ZONE_POSITIONS.map((position) => emptyZone(position)),
+    fontSize: null,
+  }
 }
 
 function zoneFor(
@@ -148,6 +154,13 @@ export function PdfSettingsEditor({
     })
   }
 
+  const updateFooter = (patch: Partial<PdfFooterConfig>) => {
+    onDraftChange({
+      ...draft,
+      footerConfig: { ...(draft.footerConfig ?? effectiveFooter), ...patch },
+    })
+  }
+
   const updateZone = (
     position: FooterZone["position"],
     patch: Partial<FooterZone>
@@ -156,6 +169,7 @@ export function PdfSettingsEditor({
     onDraftChange({
       ...draft,
       footerConfig: {
+        ...base,
         zones: ZONE_POSITIONS.map((pos) => {
           const zone = zoneFor(base, pos)
           return pos === position ? { ...zone, ...patch } : zone
@@ -310,6 +324,35 @@ export function PdfSettingsEditor({
               </FieldLabel>
             </Field>
           </div>
+
+          <Field>
+            <FieldLabel htmlFor="pdf-header-font-size">
+              {t("facility.pdf.header.fontSize")}
+            </FieldLabel>
+            <NativeSelect
+              id="pdf-header-font-size"
+              className="w-full sm:max-w-sm"
+              disabled={controlsDisabled || saving || headerMode === "inherit"}
+              value={effectiveHeader.fontSize ?? ""}
+              onChange={(event) =>
+                updateHeader({
+                  fontSize:
+                    event.target.value === ""
+                      ? null
+                      : Number(event.target.value),
+                })
+              }
+            >
+              <NativeSelectOption value="">
+                {t("facility.pdf.fontSizeDefault")}
+              </NativeSelectOption>
+              {FONT_SIZE_OPTIONS.map((size) => (
+                <NativeSelectOption key={size} value={String(size)}>
+                  {size}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
         </section>
 
         {/* Footer half */}
@@ -339,6 +382,7 @@ export function PdfSettingsEditor({
                       onDraftChange({
                         ...draft,
                         footerConfig: {
+                          ...effectiveFooter,
                           zones: effectiveFooter.zones.map((zone) => ({
                             ...zone,
                           })),
@@ -368,6 +412,35 @@ export function PdfSettingsEditor({
               </div>
             ) : null}
           </div>
+
+          <Field>
+            <FieldLabel htmlFor="pdf-footer-font-size">
+              {t("facility.pdf.footer.fontSize")}
+            </FieldLabel>
+            <NativeSelect
+              id="pdf-footer-font-size"
+              className="w-full sm:max-w-sm"
+              disabled={controlsDisabled || saving || footerMode === "inherit"}
+              value={effectiveFooter.fontSize ?? ""}
+              onChange={(event) =>
+                updateFooter({
+                  fontSize:
+                    event.target.value === ""
+                      ? null
+                      : Number(event.target.value),
+                })
+              }
+            >
+              <NativeSelectOption value="">
+                {t("facility.pdf.fontSizeDefault")}
+              </NativeSelectOption>
+              {FONT_SIZE_OPTIONS.map((size) => (
+                <NativeSelectOption key={size} value={String(size)}>
+                  {size}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
 
           <div className="grid gap-4 md:grid-cols-3">
             {ZONE_POSITIONS.map((position) => {
