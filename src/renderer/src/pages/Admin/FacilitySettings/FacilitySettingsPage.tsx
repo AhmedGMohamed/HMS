@@ -131,7 +131,7 @@ export default function FacilitySettingsPage() {
       <FacilityLogoSection />
 
       {draft ? (
-        <div className="grid items-start gap-6 xl:grid-cols-2">
+        <div className="grid items-stretch gap-6 xl:grid-cols-2">
           <PdfSettingsEditor
             selectedType={selectedType}
             onSelectedTypeChange={setSelectedType}

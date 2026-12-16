@@ -146,28 +146,35 @@ export function LivePdfPreview({
     }
   }, [])
 
+  // The card stretches to the grid row height (set by the taller PDF
+  // settings editor beside it); the flex column chain lets the iframe
+  // fill the remaining card height and scroll internally when the
+  // rendered page is taller. The 600px floor is the previous fixed
+  // preview height, kept for short/stacked layouts.
   return (
-    <Card className="lg:sticky lg:top-6">
+    <Card className="h-full">
       <CardHeader>
         <CardTitle as="h2">{t("facility.pdf.preview.title")}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="flex min-h-0 flex-1 flex-col space-y-3">
         {buildFailed ? (
           <p className="text-sm text-destructive">
             {t("facility.messages.error")}
           </p>
         ) : null}
-        {previewUrl ? (
-          <iframe
-            title={t("facility.pdf.preview.title")}
-            src={previewUrl}
-            className="h-[600px] w-full rounded-md border border-border bg-background"
-          />
-        ) : (
-          <div className="flex h-[600px] items-center justify-center rounded-md border border-border">
-            <Spinner />
-          </div>
-        )}
+        <div className="min-h-[600px] flex-1">
+          {previewUrl ? (
+            <iframe
+              title={t("facility.pdf.preview.title")}
+              src={previewUrl}
+              className="block h-full w-full rounded-md border border-border bg-background"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center rounded-md border border-border">
+              <Spinner />
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   )
