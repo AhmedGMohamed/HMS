@@ -115,16 +115,18 @@ describe("buildPdfShellDoc structure", () => {
     expect(header.margin).toEqual([40, 10, 40, 0])
 
     // Two-column header row: left block (logo + name) stays left, the info
-    // lines hug the right border positionally.
+    // lines hug the right border positionally under a localized caption
+    // label.
     const columns = headerColumns(doc)
     expect(columns).toHaveLength(2)
     expect(columns?.map((column) => column.width)).toEqual(["auto", "*"])
     expect(columns?.[0]?.stack[0]?.fit).toEqual([72, 48])
     expect(columns?.[0]?.stack[1]?.text).toBe(identity.facilityName)
     const infoStack = columns?.[1]?.stack ?? []
-    // The 3 info lines, all right-aligned and muted at the info font size.
-    expect(infoStack).toHaveLength(3)
-    expect(infoStack[0]?.text).toBe(identity.phone)
+    // Caption label first, then the 3 info lines, all right-aligned and
+    // muted at the info font size.
+    expect(infoStack).toHaveLength(4)
+    expect(infoStack[0]?.text).toBe("common.facilityInfo")
     expect(infoStack[0]?.fontSize).toBe(8)
     expect(infoStack[0]?.color).toBe("#94a3b8")
     expect(
@@ -139,10 +141,10 @@ describe("buildPdfShellDoc structure", () => {
     expect(content[1]?.text).toBe("Body")
 
     // Estimator: two-column row height is the tallest column, not the sum.
-    // Left is logo fit-box (48) + name line (11 * 1.2) = 61.2; right is 3
-    // info lines (8 * 1.2 each) = 28.8. Need = 10 inset + 61.2 + 10 gap =
-    // 81.2 -> 82.
-    const rowHeight = Math.max(48 + 11 * 1.2, 3 * 8 * 1.2)
+    // Left is logo fit-box (48) + name line (11 * 1.2) = 61.2; right is the
+    // label + 3 info lines (8 * 1.2 each) = 38.4. Need = 10 inset + 61.2 +
+    // 10 gap = 81.2 -> 82.
+    const rowHeight = Math.max(48 + 11 * 1.2, 4 * 8 * 1.2)
     expect(margins[1]).toBe(82)
     // Regression guard: the top band must cover inset + full row + gap,
     // otherwise pdfmake discards header lines past the band.
@@ -179,14 +181,14 @@ describe("buildPdfShellDoc structure", () => {
     // Wrap-aware estimate (0.6em/char, A4 portrait available 515.28pt):
     // the 58-char name desires 382.8 and the 79-char address desires 379.2.
     // The auto left column keeps its desired 382.8 and the star right
-    // column takes the remaining 132.48 (>= its 52.8 longest word), so the
-    // address wraps to 3 lines: right column = phone 1 + address 3 + tax 1
-    // = 5 lines * 9.6 = 48. The left column still dominates at 48 + 13.2 =
-    // 61.2 -> need = 10 + 61.2 + 10 = 81.2 -> 82. Without wrap awareness
-    // the right column would read 3 lines (28.8), so the guard below pins
-    // the row height the wrapped estimate must cover (max(61.2, 48) =
-    // 61.2).
-    const rowHeight = Math.max(48 + 11 * 1.2, 5 * 8 * 1.2)
+    // column takes the remaining 132.48 (>= its 91.2 longest word, the
+    // label), so the address wraps to 3 lines: right column = label 1 +
+    // phone 1 + address 3 + tax 1 = 6 lines * 9.6 = 57.6. The left column
+    // still dominates at 48 + 13.2 = 61.2 -> need = 10 + 61.2 + 10 = 81.2
+    // -> 82. Without wrap awareness the right column would read 4 lines
+    // (38.4), so the guard below pins the row height the wrapped estimate
+    // must cover (max(61.2, 57.6) = 61.2).
+    const rowHeight = Math.max(48 + 11 * 1.2, 6 * 8 * 1.2)
     expect(margins[1]).toBe(82)
     expect(margins[1]).toBeGreaterThanOrEqual(
       Math.ceil(10 + rowHeight + 10)
@@ -203,10 +205,36 @@ describe("buildPdfShellDoc structure", () => {
         String(node.text ?? "").includes("Al Amal Specialist")
       )
     ).toBe(true)
+    expect(columns[1]?.stack[0]?.text).toBe("common.facilityInfo")
 
     // Title stays in the content flow.
     const content = doc.content as Array<Record<string, unknown>>
     expect(content[0]?.text).toBe("Patient Billing Statement Report")
+  })
+
+  it("wrapped info lines can outgrow the left column and grow the margin", () => {
+    const doc = buildDoc({
+      header: fullHeader,
+      footer: null,
+      facilityName:
+        "Al Amal Specialist Hospital and Medical Center Cairo Egypt",
+      phone: identity.phone,
+      address:
+        "12 Nile Street Corniche El Nil Garden City Cairo Egypt 11451 Building 7 Floor 3 Annex",
+      taxRegistrationNo: identity.taxRegistrationNo,
+      logoDataUrl: identity.logoDataUrl,
+    })
+    const margins = marginsOf(doc)
+
+    // Same allocation as above (left 382.8, right 132.48), but the 85-char
+    // address wraps to 4 lines: right = label 1 + address 4 + phone 1 +
+    // tax 1 = 7 lines * 9.6 = 67.2, which now dominates the left column
+    // (48 + 13.2 = 61.2) -> need = 10 + 67.2 + 10 = 87.2 -> 88.
+    const rowHeight = Math.max(48 + 11 * 1.2, 7 * 8 * 1.2)
+    expect(margins[1]).toBe(88)
+    expect(margins[1]).toBeGreaterThanOrEqual(
+      Math.ceil(10 + rowHeight + 10)
+    )
   })
 
   it("custom header without info renders a single left stack (no columns)", () => {
@@ -280,6 +308,13 @@ describe("buildPdfShellDoc structure", () => {
     expect(nameNode?.fontSize).toBe(14)
     const infoNode = headerNodes.find((node) => node.text === identity.phone)
     expect(infoNode?.fontSize).toBe(11)
+    // Right-column caption follows the info fontSize semantics (11) and
+    // sits right-aligned ahead of the info lines.
+    const labelNode = headerNodes.find(
+      (node) => node.text === "common.facilityInfo"
+    )
+    expect(labelNode?.fontSize).toBe(11)
+    expect(labelNode?.alignment).toBe("right")
   })
 
   it("facility footer zone stacks align positionally (left/center/right)", () => {

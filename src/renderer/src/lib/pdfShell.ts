@@ -183,7 +183,8 @@ export function buildPdfShellDoc(
   // left block (logo + name) stays on the left and the info lines hug the
   // right page border, regardless of document direction. Only the text
   // rendering of the left block keeps the isRtl alignment handling. The
-  // right column renders only when there are info lines to show.
+  // right column (and its caption label) renders only when there are info
+  // lines to show.
   const facilityHeaderAlignment = isRtl ? "right" : "left"
   const facilityHeaderLeftBlock: Array<Record<string, unknown>> = []
   if (showFacilityLogo) {
@@ -202,14 +203,28 @@ export function buildPdfShellDoc(
       margin: [0, 0, 0, 0],
     })
   }
+  // The caption label leads the right column when info lines render.
+  const facilityInfoLabel =
+    facilityInfoLines.length > 0 ? t("common.facilityInfo") : ""
   const facilityHeaderInfoBlock: Array<Record<string, unknown>> =
-    facilityInfoLines.map((line) => ({
-      text: line,
-      alignment: "right",
-      fontSize: facilityInfoFontSize,
-      color: "#94a3b8",
-      margin: [0, 0, 0, 0],
-    }))
+    facilityInfoLines.length > 0
+      ? [
+          {
+            text: facilityInfoLabel,
+            alignment: "right",
+            fontSize: facilityInfoFontSize,
+            color: "#94a3b8",
+            margin: [0, 0, 0, 0],
+          },
+          ...facilityInfoLines.map((line) => ({
+            text: line,
+            alignment: "right",
+            fontSize: facilityInfoFontSize,
+            color: "#94a3b8",
+            margin: [0, 0, 0, 0],
+          })),
+        ]
+      : []
   const customHeaderBlock: Array<Record<string, unknown>> = []
   if (facilityHeaderInfoBlock.length > 0) {
     customHeaderBlock.push({
@@ -384,8 +399,8 @@ export function buildPdfShellDoc(
   // are estimated at a conservative 0.6em per character; the allocation
   // mirrors pdfmake's (auto at desired width, star takes the rest, or
   // star at its longest-word minimum and the auto takes the remainder).
-  // Left: logo fit-box (48) + wrapped name lines. Right: wrapped info
-  // lines (only when they render). The subtitle, when present,
+  // Left: logo fit-box (48) + wrapped name lines. Right: wrapped label +
+  // info lines (only when info lines render). The subtitle, when present,
   // stacks below the row and still adds its line height.
   const estTextWidth = (text: string, fontSize: number) =>
     text.length * fontSize * 0.6
@@ -413,6 +428,7 @@ export function buildPdfShellDoc(
   const rightMinWidth =
     facilityInfoLines.length > 0
       ? Math.max(
+          estLongestWordWidth(facilityInfoLabel, facilityInfoFontSize),
           ...facilityInfoLines.map((line) =>
             estLongestWordWidth(line, facilityInfoFontSize)
           )
@@ -442,11 +458,17 @@ export function buildPdfShellDoc(
       : 0)
   const headerRightHeight =
     facilityInfoLines.length > 0
-      ? facilityInfoLines.reduce(
-          (sum, line) =>
-            sum + estLines(line, facilityInfoFontSize, rightColumnWidth),
-          0
-        ) * lineHeight(facilityInfoFontSize)
+      ? (estLines(
+          facilityInfoLabel,
+          facilityInfoFontSize,
+          rightColumnWidth
+        ) +
+          facilityInfoLines.reduce(
+            (sum, line) =>
+              sum + estLines(line, facilityInfoFontSize, rightColumnWidth),
+            0
+          )) *
+        lineHeight(facilityInfoFontSize)
       : 0
   const headerNeed = useCustomHeader
     ? Math.min(
