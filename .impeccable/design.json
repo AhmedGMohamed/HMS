@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T00:00:00.000Z",
+  "title": "Design System: HealthCore HMS",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Harbor Blue",
+        "canonical": "oklch(0.48 0.10 238)",
+        "tonalRamp": ["oklch(0.16 0.03 238)", "oklch(0.24 0.05 238)", "oklch(0.32 0.07 238)", "oklch(0.40 0.09 238)", "oklch(0.48 0.10 238)", "oklch(0.62 0.09 238)", "oklch(0.78 0.06 238)", "oklch(0.94 0.02 238)"]
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Deeper Harbor",
+        "canonical": "oklch(0.38 0.08 238)",
+        "tonalRamp": ["oklch(0.12 0.02 238)", "oklch(0.18 0.04 238)", "oklch(0.26 0.06 238)", "oklch(0.32 0.07 238)", "oklch(0.38 0.08 238)", "oklch(0.55 0.08 238)", "oklch(0.74 0.05 238)", "oklch(0.92 0.02 238)"]
+      },
+      "primary-light": {
+        "role": "primary",
+        "displayName": "Harbor Tint",
+        "canonical": "oklch(0.93 0.03 238)",
+        "tonalRamp": ["oklch(0.22 0.05 238)", "oklch(0.34 0.07 238)", "oklch(0.48 0.09 238)", "oklch(0.65 0.08 238)", "oklch(0.80 0.06 238)", "oklch(0.93 0.03 238)", "oklch(0.96 0.02 238)", "oklch(0.99 0.005 238)"]
+      },
+      "secondary": {
+        "role": "secondary",
+        "displayName": "Clinical Teal",
+        "canonical": "oklch(0.51 0.08 185)",
+        "tonalRamp": ["oklch(0.16 0.03 185)", "oklch(0.24 0.05 185)", "oklch(0.33 0.07 185)", "oklch(0.42 0.08 185)", "oklch(0.51 0.08 185)", "oklch(0.64 0.08 185)", "oklch(0.79 0.06 185)", "oklch(0.94 0.02 185)"]
+      },
+      "secondary-light": {
+        "role": "secondary",
+        "displayName": "Teal Tint",
+        "canonical": "oklch(0.95 0.02 185)",
+        "tonalRamp": ["oklch(0.22 0.04 185)", "oklch(0.34 0.06 185)", "oklch(0.48 0.07 185)", "oklch(0.64 0.07 185)", "oklch(0.80 0.05 185)", "oklch(0.90 0.04 185)", "oklch(0.95 0.02 185)", "oklch(0.99 0.008 185)"]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Paper Mist",
+        "canonical": "oklch(0.98 0.005 240)",
+        "tonalRamp": ["oklch(0.18 0.01 240)", "oklch(0.35 0.01 240)", "oklch(0.52 0.008 240)", "oklch(0.68 0.007 240)", "oklch(0.82 0.006 240)", "oklch(0.90 0.005 240)", "oklch(0.95 0.004 240)", "oklch(0.98 0.005 240)"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Clinic White",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": ["oklch(0.20 0.01 240)", "oklch(0.38 0.01 240)", "oklch(0.55 0.008 240)", "oklch(0.70 0.006 240)", "oklch(0.84 0.005 240)", "oklch(0.92 0.004 240)", "oklch(0.97 0.003 240)", "oklch(1 0 0)"]
+      },
+      "surface-muted": {
+        "role": "neutral",
+        "displayName": "Mist Muted",
+        "canonical": "oklch(0.96 0.008 240)",
+        "tonalRamp": ["oklch(0.18 0.01 240)", "oklch(0.34 0.01 240)", "oklch(0.50 0.008 240)", "oklch(0.66 0.007 240)", "oklch(0.80 0.006 240)", "oklch(0.88 0.005 240)", "oklch(0.93 0.005 240)", "oklch(0.96 0.008 240)"]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Navy Ink",
+        "canonical": "oklch(0.21 0.04 255)",
+        "tonalRamp": ["oklch(0.10 0.02 255)", "oklch(0.15 0.03 255)", "oklch(0.21 0.04 255)", "oklch(0.34 0.03 255)", "oklch(0.50 0.02 255)", "oklch(0.68 0.015 255)", "oklch(0.84 0.01 255)", "oklch(0.95 0.005 255)"]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Slate Secondary",
+        "canonical": "oklch(0.45 0.04 250)",
+        "tonalRamp": ["oklch(0.20 0.02 250)", "oklch(0.28 0.03 250)", "oklch(0.36 0.035 250)", "oklch(0.45 0.04 250)", "oklch(0.58 0.03 250)", "oklch(0.72 0.02 250)", "oklch(0.85 0.015 250)", "oklch(0.95 0.008 250)"]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.93 0.01 240)",
+        "tonalRamp": ["oklch(0.25 0.01 240)", "oklch(0.42 0.01 240)", "oklch(0.58 0.01 240)", "oklch(0.74 0.01 240)", "oklch(0.86 0.01 240)", "oklch(0.93 0.01 240)", "oklch(0.96 0.008 240)", "oklch(0.99 0.004 240)"]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "canonical": "oklch(0.87 0.02 240)",
+        "tonalRamp": ["oklch(0.20 0.01 240)", "oklch(0.36 0.015 240)", "oklch(0.52 0.02 240)", "oklch(0.68 0.02 240)", "oklch(0.80 0.02 240)", "oklch(0.87 0.02 240)", "oklch(0.93 0.015 240)", "oklch(0.98 0.008 240)"]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Vital Green",
+        "canonical": "oklch(0.55 0.15 150)",
+        "tonalRamp": ["oklch(0.16 0.04 150)", "oklch(0.26 0.07 150)", "oklch(0.36 0.10 150)", "oklch(0.46 0.13 150)", "oklch(0.55 0.15 150)", "oklch(0.68 0.13 150)", "oklch(0.82 0.09 150)", "oklch(0.94 0.04 150)"]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Amber Caution",
+        "canonical": "oklch(0.55 0.13 60)",
+        "tonalRamp": ["oklch(0.18 0.03 60)", "oklch(0.28 0.06 60)", "oklch(0.38 0.09 60)", "oklch(0.47 0.11 60)", "oklch(0.55 0.13 60)", "oklch(0.68 0.12 60)", "oklch(0.82 0.08 60)", "oklch(0.94 0.03 60)"]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Alert Brick",
+        "canonical": "oklch(0.50 0.17 25)",
+        "tonalRamp": ["oklch(0.16 0.04 25)", "oklch(0.25 0.08 25)", "oklch(0.35 0.12 25)", "oklch(0.43 0.15 25)", "oklch(0.50 0.17 25)", "oklch(0.64 0.15 25)", "oklch(0.80 0.10 25)", "oklch(0.93 0.04 25)"]
+      },
+      "info": {
+        "role": "status",
+        "displayName": "Clinical Sky",
+        "canonical": "oklch(0.50 0.12 230)",
+        "tonalRamp": ["oklch(0.16 0.03 230)", "oklch(0.26 0.06 230)", "oklch(0.36 0.09 230)", "oklch(0.44 0.11 230)", "oklch(0.50 0.12 230)", "oklch(0.64 0.11 230)", "oklch(0.80 0.08 230)", "oklch(0.93 0.03 230)"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "KPI hero values and large ledger numerals; always tabular-nums."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page h1 in PageHeader and key section titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card titles and dialog/section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Table cells, form values, descriptions, and body copy."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase eyebrows, KPI captions, table headers, and metadata."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "IDs, codes, keyboard shortcuts, and numeric tokens."
+      }
+    },
+    "shadows": [
+      { "name": "xs", "value": "0 1px 2px rgba(0, 0, 0, 0.05)", "purpose": "Cards, inputs, and outline buttons at rest." },
+      { "name": "sm", "value": "0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)", "purpose": "Small resting controls and active tab thumbs." },
+      { "name": "md", "value": "0 4px 6px -1px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.04)", "purpose": "Hovered KPI cards and select/dropdown popovers." },
+      { "name": "lg", "value": "0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04)", "purpose": "Login card, side sheets, and floating panels." },
+      { "name": "xl", "value": "0 20px 25px -5px rgba(15, 23, 42, 0.10), 0 8px 10px -6px rgba(15, 23, 42, 0.04)", "purpose": "Rare high-emphasis overlays." },
+      { "name": "2xl", "value": "0 25px 50px -12px rgba(15, 23, 42, 0.25)", "purpose": "Heavy modal emphasis." },
+      { "name": "focus", "value": "0 0 0 2px var(--surface), 0 0 0 4px var(--primary)", "purpose": "Programmatic off-surface focus cue." }
+    ],
+    "motion": [
+      { "name": "duration-fast", "value": "100ms", "purpose": "Overlay, popover, and menu enter/exit." },
+      { "name": "duration-base", "value": "150ms", "purpose": "Hover/active feedback, page fade-in, and table row entrance." },
+      { "name": "duration-slow", "value": "200ms", "purpose": "Sidebar collapse and sheet slides." },
+      { "name": "ease-standard", "value": "ease-out", "purpose": "Entrances and hover feedback." },
+      { "name": "ease-structural", "value": "ease-in-out", "purpose": "Sidebar and sheet structural transitions." },
+      { "name": "reduced-motion", "value": "@media (prefers-reduced-motion: reduce) neutralizes animations and transitions to 0.01ms", "purpose": "Accessibility guard for all motion." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" },
+      { "name": "2xl", "value": "1536px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single primary action in a view or dialog; Harbor Blue fill with white text.",
+      "html": "<button class='ds-btn ds-btn-primary' type='button'>Save Changes</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;border-radius:6px;border:1px solid transparent;background-clip:padding-box;font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .15s ease-out,background-color .15s ease-out,border-color .15s ease-out,box-shadow .15s ease-out,opacity .15s ease-out,transform .15s ease-out}.ds-btn:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent)}.ds-btn:active:not([aria-haspopup]){transform:translateY(1px)}.ds-btn:disabled{opacity:.5;pointer-events:none}.ds-btn-primary{background:var(--primary);color:var(--primary-foreground)}.ds-btn-primary:hover{background:color-mix(in oklab,var(--primary) 80%,transparent)}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary actions that stay on the page surface; hairline border with a subtle resting shadow.",
+      "html": "<button class='ds-btn ds-btn-outline' type='button'>Cancel</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;border-radius:6px;border:1px solid transparent;background-clip:padding-box;font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .15s ease-out,background-color .15s ease-out,border-color .15s ease-out,box-shadow .15s ease-out,opacity .15s ease-out,transform .15s ease-out}.ds-btn:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent)}.ds-btn:active:not([aria-haspopup]){transform:translateY(1px)}.ds-btn:disabled{opacity:.5;pointer-events:none}.ds-btn-outline{border-color:var(--border);background:var(--background);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.05)}.ds-btn-outline:hover{background:var(--muted);color:var(--foreground)}"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "description": "Confirms or triggers destructive actions; Alert Brick text on a soft brick tint.",
+      "html": "<button class='ds-btn ds-btn-destructive' type='button'>Delete Record</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;border-radius:6px;border:1px solid transparent;font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .15s ease-out,background-color .15s ease-out,border-color .15s ease-out,box-shadow .15s ease-out,opacity .15s ease-out,transform .15s ease-out}.ds-btn:active{transform:translateY(1px)}.ds-btn:disabled{opacity:.5;pointer-events:none}.ds-btn-destructive{background:color-mix(in oklab,var(--destructive) 10%,transparent);color:var(--destructive)}.ds-btn-destructive:hover{background:color-mix(in oklab,var(--destructive) 20%,transparent)}.ds-btn-destructive:focus-visible{outline:none;border-color:color-mix(in oklab,var(--destructive) 40%,transparent);box-shadow:0 0 0 3px color-mix(in oklab,var(--destructive) 20%,transparent)}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Text entry control used inside Field with label, description, and error wiring.",
+      "html": "<input class='ds-input' type='text' placeholder='Patient name' aria-label='Patient name'>",
+      "css": ".ds-input{display:flex;width:100%;min-width:0;height:36px;padding:4px 10px;border:1px solid var(--input);border-radius:6px;background:transparent;color:var(--foreground);font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:16px;line-height:1.5;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:color .15s,box-shadow .15s;box-sizing:border-box}.ds-input::placeholder{color:var(--muted-foreground)}.ds-input:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent)}.ds-input:disabled{cursor:not-allowed;opacity:.5}.ds-input[aria-invalid='true']{border-color:var(--destructive);box-shadow:0 0 0 3px color-mix(in oklab,var(--destructive) 20%,transparent)}@media (min-width:768px){.ds-input{font-size:14px}}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Base container for dashboard sections, tables, forms, and chart panels.",
+      "html": "<div class='ds-card'><div class='ds-card-header'><div class='ds-card-title'>Revenue over time</div><p class='ds-card-desc'>Daily totals for the selected period.</p></div><div class='ds-card-content'><span class='ds-card-desc'>Chart or table content sits here.</span></div></div>",
+      "css": ".ds-card{display:flex;flex-direction:column;gap:24px;padding:24px 0;overflow:hidden;border-radius:12px;background:var(--card);color:var(--foreground);font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}.ds-card-header{display:grid;gap:4px;padding:0 24px}.ds-card-title{font-size:16px;font-weight:500;line-height:1.5}.ds-card-desc{margin:0;font-size:14px;color:var(--muted-foreground);line-height:1.5}.ds-card-content{padding:0 24px}"
+    },
+    {
+      "name": "Editorial KPI Card",
+      "kind": "custom",
+      "refersTo": "kpi-card",
+      "description": "Filterable readout tile with inline-start tone rail, tracked eyebrow, light tabular value, and hairline rule.",
+      "html": "<button class='ds-kpi' type='button' aria-pressed='false'><span class='ds-kpi-label'>Today Revenue</span><span class='ds-kpi-value'>EGP 12,450</span><span class='ds-kpi-rule'></span><span class='ds-kpi-hint'>Across 18 patient visits</span></button>",
+      "css": ".ds-kpi{position:relative;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;padding:16px 20px 16px 28px;overflow:hidden;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--foreground);font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;text-align:start;cursor:pointer;transition:background-color .15s,box-shadow .15s;box-sizing:border-box}.ds-kpi::before{content:'';position:absolute;inset-block:12px;inset-inline-start:8px;width:3px;border-radius:9999px;background:color-mix(in oklab,var(--foreground) 15%,transparent);transition:background-color .15s}.ds-kpi:hover::before{background:color-mix(in oklab,var(--foreground) 60%,transparent)}.ds-kpi:hover{background:var(--card)}.ds-kpi:focus-visible{outline:none;box-shadow:0 0 0 2px color-mix(in oklab,var(--ring) 50%,transparent)}.ds-kpi:active{transform:translateY(1px)}.ds-kpi[aria-pressed='true']{background:color-mix(in oklab,var(--primary-light) 40%,transparent);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--primary) 40%,transparent)}.ds-kpi[aria-pressed='true']::before{background:var(--primary)}.ds-kpi-label{font-size:11px;font-weight:500;line-height:1.4;letter-spacing:.14em;text-transform:uppercase;color:var(--muted-foreground)}.ds-kpi-value{font-size:28px;font-weight:200;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--foreground)}.ds-kpi-rule{height:1px;margin-top:4px;background:color-mix(in oklab,var(--foreground) 10%,transparent);transition:background-color .15s}.ds-kpi:hover .ds-kpi-rule{background:color-mix(in oklab,var(--foreground) 60%,transparent)}.ds-kpi[aria-pressed='true'] .ds-kpi-rule{height:2px;background:var(--primary)}.ds-kpi-hint{font-size:12px;color:var(--muted-foreground)}"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "badge-status",
+      "description": "Compact pill label for status, counts, and metadata; always paired with semantic meaning.",
+      "html": "<span class='ds-badge'>Active</span> <span class='ds-badge ds-badge-destructive'>Overdue</span> <span class='ds-badge ds-badge-outline'>Draft</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:fit-content;height:20px;overflow:hidden;padding:0 8px;border:1px solid transparent;border-radius:9999px;background:var(--primary);color:var(--primary-foreground);font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:12px;font-weight:500;line-height:1;white-space:nowrap}.ds-badge-destructive{background:color-mix(in oklab,var(--destructive) 10%,transparent);color:var(--destructive)}.ds-badge-outline{border-color:var(--border);background:transparent;color:var(--foreground)}"
+    },
+    {
+      "name": "Sidebar Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Sidebar navigation row; active state adds Harbor Tint fill, weight, and inline-start brand rail.",
+      "html": "<a class='ds-nav-item ds-nav-item-active' href='#' aria-current='page'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' aria-hidden='true'><path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><path d='M16 3.13a4 4 0 0 1 0 7.75'/></svg><span>Patients</span></a>",
+      "css": ".ds-nav-item{display:flex;align-items:center;gap:8px;height:32px;padding:8px;border-radius:6px;color:var(--sidebar-foreground,var(--foreground));font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;text-decoration:none;transition:background-color .2s ease-in-out,color .2s ease-in-out;box-sizing:border-box}.ds-nav-item svg{width:16px;height:16px;flex-shrink:0}.ds-nav-item:hover{background:var(--primary-light);color:var(--primary-dark)}.ds-nav-item:focus-visible{outline:none;box-shadow:0 0 0 2px color-mix(in oklab,var(--ring) 50%,transparent)}.ds-nav-item-active{background:var(--primary-light);color:var(--primary-dark);font-weight:600;box-shadow:inset 2px 0 0 var(--primary)}[dir='rtl'] .ds-nav-item-active{box-shadow:inset -2px 0 0 var(--primary)}"
+    },
+    {
+      "name": "Dialog",
+      "kind": "custom",
+      "description": "Modal surface for confirmations and focused forms; centered, ringed, with a blurred scrim.",
+      "html": "<div class='ds-dialog' role='dialog' aria-modal='true' aria-label='Confirm payment'><h2 class='ds-dialog-title'>Confirm payment</h2><p class='ds-dialog-desc'>This records EGP 450 to today's vault.</p><button class='ds-btn ds-btn-primary' type='button'>Confirm</button></div>",
+      "css": ".ds-dialog{display:grid;gap:24px;width:calc(100% - 32px);max-width:448px;padding:24px;border-radius:12px;background:var(--popover);color:var(--popover-foreground);font-family:'Inter Variable','Noto Sans Arabic',system-ui,sans-serif;font-size:14px;box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent),0 10px 15px -3px rgba(15,23,42,.08),0 4px 6px -4px rgba(15,23,42,.04);box-sizing:border-box}.ds-dialog-title{margin:0;font-size:18px;font-weight:600;line-height:1.3}.ds-dialog-desc{margin:0;color:var(--muted-foreground);line-height:1.5}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;border-radius:6px;border:1px solid transparent;font-size:14px;font-weight:500;line-height:1;cursor:pointer}.ds-btn-primary{background:var(--primary);color:var(--primary-foreground)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Clinical Ledger",
+    "overview": "HealthCore HMS should feel like a well-kept clinical ledger: deep harbor blue and clinical teal set on calm paper-mist surfaces, with navy-ink text and generous white space around the numbers that run the clinic. Every KPI, invoice total, stock count, and audit entry reads like a clean entry in a register — exact, aligned, and instantly accountable. The interface is an operating tool for long shifts, so restraint earns trust: no noise, no ornament, and no color that does not carry a role.\n\nThe system rejects generic SaaS purple gradients and glassmorphism, playful consumer-app styling, legacy hospital chrome (bevels, dated teal-grey, dense unlabelled toolbars), and neon dark dashboards. Depth comes from tonal layering and hairline rings rather than heavy shadows; motion is short, purposeful, and disabled for reduced-motion users. Arabic-first parity is a visual commitment as much as a copy one: the RTL stack uses Noto Sans Arabic first, layouts mirror through logical properties, and charts keep a left-to-right time axis inside an RTL page.",
+    "keyCharacteristics": [
+      "Cool clinical paper palette: Harbor Blue (#075985) and Clinical Teal (#0F766E) on Paper Mist (#F6F8FB) with Navy Ink (#0F172A) text.",
+      "Ledger-grade numerals: `tabular-nums` across KPIs, money, quantities, and end-aligned table columns.",
+      "Layered, not lifted: hairline rings plus `shadow-xs` on cards; stronger shadows only for overlays that truly float.",
+      "Semantic status only: success, warning, danger, and info colors always pair with an icon, label, or pattern.",
+      "Three coordinated themes: light, deep-navy dark, and OLED true-dark share one CSS token bridge.",
+      "RTL parity: logical spacing, mirrored sidebar and rail, and a Noto Sans Arabic-first RTL stack."
+    ],
+    "rules": [
+      { "name": "The Status-Only Accent Rule", "body": "Harbor Blue and Clinical Teal carry navigation and primary intent; success, warning, danger, and info appear only for state, validation, or data encoding. Never introduce a decorative accent hue.", "section": "colors" },
+      { "name": "The Trusted Contrast Rule", "body": "Text/background pairs meet WCAG 2.1 AA (about 4.5:1 or better) in all three themes, and status color is always paired with an icon, label, or pattern — never color alone.", "section": "colors" },
+      { "name": "The Ledger Numerals Rule", "body": "Every KPI, money value, quantity, and table amount uses `tabular-nums` so columns stay aligned and live values do not jitter. Numeric table columns end-align by default.", "section": "typography" },
+      { "name": "The Arabic-First Stack Rule", "body": "RTL is not a fallback: `[dir=\"rtl\"]` loads Noto Sans Arabic first and clears tracking, and layouts mirror through logical properties (`ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`) instead of hard-coded left/right values.", "section": "typography" },
+      { "name": "The Layered-Not-Lifted Rule", "body": "Cards rest on the page with a hairline ring and `shadow-xs`; stronger elevation is reserved for things that truly float (dialogs, sheets, popovers, hovered KPI cards).", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** use semantic tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-card`, `bg-surface`) instead of raw hexes so light, dark, and true-dark themes stay in sync.",
+      "**Do** use logical utilities (`ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`) for every directional offset, margin, and icon so Arabic RTL mirrors automatically.",
+      "**Do** pair status color with an icon, label, or pattern and keep text contrast at WCAG 2.1 AA (≈4.5:1) or better in all three themes.",
+      "**Do** apply `tabular-nums` to KPIs, currency, quantities, counts, and table amounts, and end-align numeric columns.",
+      "**Do** use 36px default buttons/inputs (32px small, 24px extra-small) and preserve the visible 3px Harbor Blue/50 focus ring.",
+      "**Do** wrap entrance motion in `motion-safe:` and rely on the global `prefers-reduced-motion` guard; keep transitions at 100–200ms with ease-out/ease-in-out.",
+      "**Do** preserve the layered-not-lifted hierarchy: `ring-1 ring-foreground/10` + `shadow-xs` on cards, stronger shadows only on overlays and hover states."
+    ],
+    "donts": [
+      "**Don't** use gradients, glassmorphism, neon glows, or decorative accent colors outside the semantic palette.",
+      "**Don't** use playful consumer-app styling: oversized bubbly radii, illustration-heavy surfaces, emoji-led feedback, or casual ornament.",
+      "**Don't** reproduce legacy hospital chrome: bevels, dense gridlined tables, or unlabelled icon toolbars.",
+      "**Don't** use hard-coded directional classes (`ml-`, `mr-`, `pl-`, `pr-`, `left-`, `right-`) where a logical equivalent exists.",
+      "**Don't** hardcode hex values in components or override theme values outside `src/renderer/src/index.css`.",
+      "**Don't** rely on color alone to signal success, warning, error, or trend direction.",
+      "**Don't** remove the focus ring without an equally visible replacement, and never exceed a 200ms transition for micro-interactions."
+    ]
+  }
+}
