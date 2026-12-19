@@ -275,7 +275,7 @@ export class VaultModel {
             JOIN Patient p ON b.patient_id = p.patient_id
             WHERE b.medical_tests_amount > 0
                 AND b.generated_at >= $1 AND b.generated_at <= $2::DATE + '1 day'::INTERVAL
-            ORDER BY b.generated_at DESC;
+            ORDER BY b.generated_at DESC, b.bill_id DESC;
         `;
 
 		const result = await query(sql, [startDate, endDate]);

@@ -63,6 +63,31 @@ describe("VaultModel (new report endpoints)", () => {
 
 			expect(rows).toEqual([]);
 		});
+
+		it("should list same-timestamp bills newest first (bill_id tiebreaker)", async () => {
+			// Both inserts run in this test's harness transaction, so the
+			// generated_at DEFAULT (CURRENT_TIMESTAMP = transaction-start
+			// time) ties exactly; bill_id DESC must break the tie.
+			const insertBill = async () =>
+				(
+					await query(
+						"INSERT INTO Bill (patient_id, total_amount, medical_tests_amount) VALUES ($1, 10, 5) RETURNING bill_id",
+						[insertedData.patients.johnPatient.patient_id]
+					)
+				).rows[0].bill_id as number;
+			const firstId = await insertBill();
+			const secondId = await insertBill();
+			expect(secondId).toBeGreaterThan(firstId);
+
+			const rows = await vaultModel.getPatientMedicalTestsRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+			const ours = rows.filter(
+				(r) => r.bill_id === firstId || r.bill_id === secondId
+			);
+			expect(ours.map((r) => r.bill_id)).toEqual([secondId, firstId]);
+		});
 	});
 
 	describe("getSupplyShipmentCosts", () => {
