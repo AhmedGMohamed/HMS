@@ -344,6 +344,42 @@ describe("VaultModel (new report endpoints)", () => {
 			expect(rows[0].bill_id).toBe(insertedData.bills.johnsBill.bill_id);
 			expect(rows[0].supplies_total).toBe("16.00");
 		});
+
+		it("should list same-timestamp bills newest first (bill_id tiebreaker)", async () => {
+			// Both bills are inserted in this test's harness transaction,
+			// so generated_at (CURRENT_TIMESTAMP default) ties exactly;
+			// bill_id DESC must break the tie.
+			const insertBillWithSupplyLine = async () => {
+				const inserted = await query(
+					"INSERT INTO Bill (patient_id, total_amount, medical_tests_amount) VALUES ($1, 10, 0) RETURNING bill_id",
+					[insertedData.patients.johnPatient.patient_id]
+				);
+				const billId = inserted.rows[0].bill_id as number;
+				await query(
+					`INSERT INTO BillDetail (
+						bill_id, medical_supply_shipment_id, quantity, unit_price, sale_type
+					) VALUES ($1, $2, 1, 8.00, 'admitted')`,
+					[
+						billId,
+						insertedData.medicalSupplyShipments.syringeMainWarehouse
+							.shipment_id
+					]
+				);
+				return billId;
+			};
+			const firstId = await insertBillWithSupplyLine();
+			const secondId = await insertBillWithSupplyLine();
+			expect(secondId).toBeGreaterThan(firstId);
+
+			const rows = await vaultModel.getPatientSuppliesRevenue(
+				wideRange.startDate,
+				wideRange.endDate
+			);
+			const ours = rows.filter(
+				(r) => r.bill_id === firstId || r.bill_id === secondId
+			);
+			expect(ours.map((r) => r.bill_id)).toEqual([secondId, firstId]);
+		});
 	});
 
 	describe("getPatientPayments", () => {

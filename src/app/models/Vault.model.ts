@@ -121,7 +121,7 @@ export class VaultModel {
             WHERE b.generated_at >= $1 AND b.generated_at <= $2::DATE + '1 day'::INTERVAL
             GROUP BY p.patient_id, p.name, b.bill_id, b.generated_at, b.discount, b.paid_amount
             HAVING SUM(CASE WHEN bd.service_id IS NOT NULL THEN bd.quantity * bd.unit_price ELSE 0 END) > 0
-            ORDER BY b.generated_at DESC;
+            ORDER BY b.generated_at DESC, b.bill_id DESC;
         `;
 
 		const result = await query(sql, [startDate, endDate]);
@@ -147,7 +147,7 @@ export class VaultModel {
             WHERE b.generated_at >= $1 AND b.generated_at <= $2::DATE + '1 day'::INTERVAL
             GROUP BY p.patient_id, p.name, b.bill_id, b.generated_at, b.discount, b.paid_amount
             HAVING SUM(CASE WHEN bd.drug_shipment_id IS NOT NULL THEN bd.quantity * bd.unit_price ELSE 0 END) > 0
-            ORDER BY b.generated_at DESC;`;
+            ORDER BY b.generated_at DESC, b.bill_id DESC;`;
 		const result = await query(sql, [startDate, endDate]);
 		return result.rows;
 	}
@@ -171,7 +171,7 @@ export class VaultModel {
             WHERE b.generated_at >= $1 AND b.generated_at <= $2::DATE + '1 day'::INTERVAL
             GROUP BY p.patient_id, p.name, b.bill_id, b.generated_at, b.discount, b.paid_amount
             HAVING SUM(CASE WHEN bd.medical_supply_shipment_id IS NOT NULL THEN bd.quantity * bd.unit_price ELSE 0 END) > 0
-            ORDER BY b.generated_at DESC;`;
+            ORDER BY b.generated_at DESC, b.bill_id DESC;`;
 		const result = await query(sql, [startDate, endDate]);
 		return result.rows;
 	}
@@ -678,7 +678,7 @@ export class VaultModel {
             LEFT JOIN BillDetail bd ON b.bill_id = bd.bill_id
             WHERE b.generated_at >= $1 AND b.generated_at <= $2::DATE + '1 day'::INTERVAL
             GROUP BY b.bill_id, p.name, b.generated_at
-            ORDER BY b.generated_at DESC;
+            ORDER BY b.generated_at DESC, b.bill_id DESC;
         `;
 
 		const result = await query(sql, [startDate, endDate]);
