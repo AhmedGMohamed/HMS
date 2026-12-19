@@ -56,6 +56,7 @@ export class DrugShipmentModel {
 						FROM ShipmentPrice sp
 						LEFT JOIN Pricelist pl ON sp.pricelist_id = pl.pricelist_id
 						WHERE sp.shipment_id = ds.shipment_id
+						ORDER BY sp.pricelist_id
 					) t
 				) as prices
                 FROM DrugShipment ds
