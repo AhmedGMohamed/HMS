@@ -116,6 +116,22 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(discharged.status).toBe(200);
 			expect(discharged.body.patient.is_active).toBeFalse();
 			expect(discharged.body.finalBill.bill_id).toBe(billId);
+
+			// The discharged admission's history still scopes its staff.
+			const history = await admin(
+				request(app).get(`/api/patients/${bobId}/history`)
+			);
+			expect(history.status).toBe(200);
+			const episode = history.body.find(
+				(row: { bill_id?: number }) => row.bill_id === billId
+			);
+			expect(episode).toBeDefined();
+			expect(episode.attending_doctor_ids).toContain(
+				data.doctors.johnSmith.doctor_id
+			);
+			expect(episode.attending_nurses_ids).toContain(
+				data.employees.maryBrown.employee_id
+			);
 		});
 
 		it("rejects admitting an already-admitted patient (400)", async () => {

@@ -881,6 +881,257 @@ describe("PatientModel", () => {
 		});
 	});
 
+	describe("staff assignment episodes", () => {
+		const doctorEpisodes = async (patientHistoryId: number, doctorId: number) => {
+			const { rows } = await query(
+				"SELECT id, assigned_at, unassigned_at FROM DoctorPatientHistory WHERE patient_history_id = $1 AND doctor_id = $2 ORDER BY id",
+				[patientHistoryId, doctorId]
+			);
+			return rows;
+		};
+		const nurseEpisodes = async (patientHistoryId: number, nurseId: number) => {
+			const { rows } = await query(
+				"SELECT id, assigned_at, unassigned_at FROM NursePatientHistory WHERE patient_history_id = $1 AND nurse_id = $2 ORDER BY id",
+				[patientHistoryId, nurseId]
+			);
+			return rows;
+		};
+		const admitBob = async () => {
+			const seeded = insertedData.patients.bobJohnson;
+			const result = await patientModel.admitPatient(
+				{
+					patient_id: seeded.patient_id,
+					diagnosis: "Episode admission",
+					attending_doctors: [insertedData.doctors.johnSmith.doctor_id],
+					attending_nurses: [insertedData.employees.maryBrown.employee_id]
+				},
+				insertedData.users.admin.user_id
+			);
+			return {
+				patientId: seeded.patient_id,
+				patientHistoryId: result.admission.patient_history_id as number,
+				doctorId: insertedData.doctors.johnSmith.doctor_id,
+				nurseId: insertedData.employees.maryBrown.employee_id
+			};
+		};
+
+		it("preserves the first admission's episode when the same doctor is re-admitted (AC1)", async () => {
+			const first = await admitBob();
+			const firstEpisodes = await doctorEpisodes(
+				first.patientHistoryId,
+				first.doctorId
+			);
+			expect(firstEpisodes.length).toBe(1);
+			expect(firstEpisodes[0].assigned_at).not.toBeNull();
+			expect(firstEpisodes[0].unassigned_at).toBeNull();
+			const firstAssignedAt = new Date(firstEpisodes[0].assigned_at).getTime();
+
+			await patientModel.dischargePatient({
+				patient_id: first.patientId,
+				leave_reason: "improvement"
+			});
+
+			// Discharge closes the episode and deletes the live row.
+			const closed = await doctorEpisodes(
+				first.patientHistoryId,
+				first.doctorId
+			);
+			expect(closed.length).toBe(1);
+			expect(closed[0].unassigned_at).not.toBeNull();
+			const live = await query(
+				"SELECT COUNT(*)::int AS c FROM PatientDoctor WHERE patient_id = $1",
+				[first.patientId]
+			);
+			expect(live.rows[0].c).toBe(0);
+
+			// Second admission with the same doctor.
+			const second = await patientModel.admitPatient(
+				{
+					patient_id: first.patientId,
+					diagnosis: "Second episode admission",
+					attending_doctors: [first.doctorId],
+					attending_nurses: []
+				},
+				insertedData.users.admin.user_id
+			);
+			const secondHistoryId = second.admission.patient_history_id as number;
+			expect(secondHistoryId).not.toBe(first.patientHistoryId);
+
+			// A1's timestamps are untouched; A2 has a fresh open episode.
+			const firstAfter = await doctorEpisodes(
+				first.patientHistoryId,
+				first.doctorId
+			);
+			expect(firstAfter.length).toBe(1);
+			expect(new Date(firstAfter[0].assigned_at).getTime()).toBe(
+				firstAssignedAt
+			);
+			expect(firstAfter[0].unassigned_at).not.toBeNull();
+
+			const secondEpisodes = await doctorEpisodes(secondHistoryId, first.doctorId);
+			expect(secondEpisodes.length).toBe(1);
+			expect(secondEpisodes[0].unassigned_at).toBeNull();
+			expect(secondEpisodes[0].id).toBeGreaterThan(firstAfter[0].id);
+
+			// Current reads show the doctor, scoped to the new admission.
+			const current = await patientModel.getCurrentAdmission(first.patientId);
+			expect(current!.attending_doctor_ids).toContain(first.doctorId);
+
+			const history = await patientModel.getPatientHistory(first.patientId);
+			const a1Row = history.find(
+				(h) => h.patient_history_id === first.patientHistoryId
+			);
+			const a2Row = history.find(
+				(h) => h.patient_history_id === secondHistoryId
+			);
+			expect(a1Row!.attending_doctor_ids).toContain(first.doctorId);
+			expect(a2Row!.attending_doctor_ids).toContain(first.doctorId);
+		});
+
+		it("creates two episodes on remove then re-add and derives daily hours from the returned assigned_at (AC3)", async () => {
+			const { patientId, patientHistoryId, doctorId, nurseId } = await admitBob();
+
+			// Pin the live rows 2 hours in the past so the hours formula is
+			// observable without depending on the wall clock at assert time.
+			await query(
+				"UPDATE PatientDoctor SET assigned_at = NOW() - INTERVAL '2 hours' WHERE patient_id = $1 AND doctor_id = $2",
+				[patientId, doctorId]
+			);
+			await query(
+				"UPDATE PatientNurse SET assigned_at = NOW() - INTERVAL '2 hours' WHERE patient_id = $1 AND nurse_id = $2",
+				[patientId, nurseId]
+			);
+			const before = await query(
+				"SELECT assigned_at FROM PatientDoctor WHERE patient_id = $1 AND doctor_id = $2",
+				[patientId, doctorId]
+			);
+			const assignedAt = new Date(before.rows[0].assigned_at);
+
+			await patientModel.updatePatient({
+				patient_id: patientId,
+				attending_doctors: { remove: [doctorId] },
+				attending_nurses: { remove: [nurseId] }
+			});
+
+			// Derived from the returned assigned_at by the model's formula:
+			// same UTC day => elapsed hours (~2), not the 24h default.
+			const today = new Date().toISOString().split("T")[0];
+			const expectedHours =
+				assignedAt.toISOString().split("T")[0] === today
+					? (Date.now() - assignedAt.getTime()) / 3600000
+					: 24.0;
+			const daily = await query(
+				"SELECT hours_worked FROM DailyStaffAssignment WHERE employee_id = $1 AND patient_id = $2 AND work_date = $3",
+				[doctorId, patientId, today]
+			);
+			expect(daily.rows.length).toBe(1);
+			expect(Number(daily.rows[0].hours_worked)).toBeGreaterThan(
+				expectedHours - 0.1
+			);
+			expect(Number(daily.rows[0].hours_worked)).toBeLessThan(
+				expectedHours + 0.1
+			);
+
+			let episodes = await doctorEpisodes(patientHistoryId, doctorId);
+			expect(episodes.length).toBe(1);
+			expect(episodes[0].unassigned_at).not.toBeNull();
+
+			await patientModel.updatePatient({
+				patient_id: patientId,
+				attending_doctors: { add: [doctorId] },
+				attending_nurses: { add: [nurseId] }
+			});
+
+			// Remove -> re-add is a SECOND episode row, not a reopened one.
+			episodes = await doctorEpisodes(patientHistoryId, doctorId);
+			expect(episodes.length).toBe(2);
+			expect(episodes[0].unassigned_at).not.toBeNull();
+			expect(episodes[1].unassigned_at).toBeNull();
+			expect(episodes[1].id).toBeGreaterThan(episodes[0].id);
+
+			const nurseEpisodeRows = await nurseEpisodes(patientHistoryId, nurseId);
+			expect(nurseEpisodeRows.length).toBe(2);
+			expect(nurseEpisodeRows[0].unassigned_at).not.toBeNull();
+			expect(nurseEpisodeRows[1].unassigned_at).toBeNull();
+
+			// Current reads still show both staff exactly once (AC8).
+			const history = await patientModel.getPatientHistory(patientId);
+			const openRow = history.find(
+				(h) => h.patient_history_id === patientHistoryId
+			);
+			expect(openRow!.attending_doctor_ids).toEqual([doctorId]);
+			expect(openRow!.attending_nurses_ids).toEqual([nurseId]);
+
+			const details = await patientModel.getAdmissionDetails(
+				patientId,
+				patientHistoryId
+			);
+			expect(details.assigned_doctors.length).toBe(1);
+			expect(details.assigned_doctors[0].doctor_id).toBe(doctorId);
+			expect(details.assigned_nurses.length).toBe(1);
+			expect(details.assigned_nurses[0].nurse_id).toBe(nurseId);
+		});
+
+		it("treats add/remove without an open admission as a silent no-op (AC5)", async () => {
+			const seeded = insertedData.patients.bobJohnson; // discharged seed
+
+			const result = await patientModel.updatePatient({
+				patient_id: seeded.patient_id,
+				attending_doctors: {
+					add: [insertedData.doctors.johnSmith.doctor_id],
+					remove: [insertedData.doctors.sarahJohnson.doctor_id]
+				},
+				attending_nurses: {
+					add: [insertedData.employees.maryBrown.employee_id],
+					remove: [insertedData.employees.jamesWilson.employee_id]
+				}
+			});
+			expect(result).not.toBeNull();
+
+			const counts = await query(
+				`SELECT
+					(SELECT COUNT(*)::int FROM PatientDoctor WHERE patient_id = $1) AS live_doctors,
+					(SELECT COUNT(*)::int FROM PatientNurse WHERE patient_id = $1) AS live_nurses,
+					(SELECT COUNT(*)::int FROM DoctorPatientHistory dph
+						JOIN PatientHistory ph ON ph.patient_history_id = dph.patient_history_id
+						WHERE ph.patient_id = $1) AS doctor_episodes,
+					(SELECT COUNT(*)::int FROM NursePatientHistory nph
+						JOIN PatientHistory ph ON ph.patient_history_id = nph.patient_history_id
+						WHERE ph.patient_id = $1) AS nurse_episodes`,
+				[seeded.patient_id]
+			);
+			expect(counts.rows[0]).toEqual({
+				live_doctors: 0,
+				live_nurses: 0,
+				doctor_episodes: 0,
+				nurse_episodes: 0
+			});
+		});
+
+		it("double-adds are idempotent: one open episode, no error", async () => {
+			const { patientId, patientHistoryId, doctorId } = await admitBob();
+
+			await patientModel.updatePatient({
+				patient_id: patientId,
+				attending_doctors: { add: [doctorId] }
+			});
+			await patientModel.updatePatient({
+				patient_id: patientId,
+				attending_doctors: { add: [doctorId, doctorId] }
+			});
+
+			const episodes = await doctorEpisodes(patientHistoryId, doctorId);
+			expect(episodes.length).toBe(1);
+			expect(episodes[0].unassigned_at).toBeNull();
+
+			const live = await query(
+				"SELECT COUNT(*)::int AS c FROM PatientDoctor WHERE patient_id = $1 AND doctor_id = $2",
+				[patientId, doctorId]
+			);
+			expect(live.rows[0].c).toBe(1);
+		});
+	});
+
 	describe("searchPatients", () => {
 		it("should find patients by exact name match", async () => {
 			const result = await patientModel.searchPatients("John Patient");

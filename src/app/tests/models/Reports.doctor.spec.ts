@@ -324,6 +324,28 @@ describe("Reports — doctor report", () => {
 			expect(result.summary.total_paid).toBe(1800);
 		});
 
+		it("counts two episodes for the same admission and doctor once (AC2/AC8)", async () => {
+			// A second (closed) episode for the same admission + attending
+			// doctor must not inflate patients, admissions or assignments.
+			await query(
+				`INSERT INTO DoctorPatientHistory
+				     (patient_history_id, doctor_id, assigned_at, unassigned_at)
+				 VALUES ($1, $2, CURRENT_TIMESTAMP - INTERVAL '2 days',
+				         CURRENT_TIMESTAMP - INTERVAL '1 day')`,
+				[fixture.admissionA, fixture.attending]
+			);
+
+			const result = await DoctorReportModel.listDoctors(
+				listQuery({ relationship: "attended", doctorId: fixture.attending })
+			);
+
+			expect(result.data.length).toBe(1);
+			expect(result.data[0].patients_count).toBe(3);
+			expect(result.data[0].admissions_count).toBe(3);
+			expect(result.summary.total_patient_assignments).toBe(3);
+			expect(result.summary.total_admissions).toBe(3);
+		});
+
 		it("restricts the supervised population to supervising doctors", async () => {
 			const result = await DoctorReportModel.listDoctors(
 				listQuery({ relationship: "supervised" })
