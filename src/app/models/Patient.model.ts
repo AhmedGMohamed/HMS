@@ -1016,7 +1016,7 @@ export class PatientModel {
     	           array_agg(DISTINCT e_doc.name) FILTER (WHERE e_doc.name IS NOT NULL) as attending_doctors,
     	           array_agg(DISTINCT pd.doctor_id) FILTER (WHERE pd.doctor_id IS NOT NULL) as attending_doctor_ids,
 				   array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL) as attending_nurses,
-    	           array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL) as attending_nurses_ids
+    	           array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL) as attending_nurse_ids
     	    FROM PatientHistory ph
     	    LEFT JOIN PatientDoctor pd ON ph.patient_id = pd.patient_id AND pd.unassigned_at IS NULL
     	    LEFT JOIN Employee e_doc ON pd.doctor_id = e_doc.employee_id AND pd.unassigned_at IS NULL
@@ -1084,7 +1084,7 @@ export class PatientModel {
 	        COALESCE(
 	          array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL AND pn.unassigned_at IS NULL), 
 	          '{}'
-	        ) as attending_nurses_ids,
+	        ) as attending_nurse_ids,
 	        COALESCE(
 	          array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL AND pn.unassigned_at IS NULL), 
 	          '{}'
@@ -1112,7 +1112,7 @@ export class PatientModel {
 	     	array_agg(DISTINCT e_doc.name) FILTER (WHERE e_doc.name IS NOT NULL AND (ph.discharge_time IS NOT NULL OR dph.unassigned_at IS NULL)) as attending_doctors,
 	     	array_agg(DISTINCT dph.doctor_id) FILTER (WHERE dph.doctor_id IS NOT NULL AND (ph.discharge_time IS NOT NULL OR dph.unassigned_at IS NULL)) as attending_doctor_ids,
 	     	array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL AND (ph.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)) as attending_nurses,
-	     	array_agg(DISTINCT nph.nurse_id) FILTER (WHERE nph.nurse_id IS NOT NULL AND (ph.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)) as attending_nurses_ids,
+	     	array_agg(DISTINCT nph.nurse_id) FILTER (WHERE nph.nurse_id IS NOT NULL AND (ph.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)) as attending_nurse_ids,
 	     	           b.total_amount, b.paid_amount
     	    FROM PatientHistory ph
     	    LEFT JOIN DoctorPatientHistory dph ON ph.patient_history_id = dph.patient_history_id

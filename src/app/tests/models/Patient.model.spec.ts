@@ -1060,7 +1060,7 @@ describe("PatientModel", () => {
 				(h) => h.patient_history_id === patientHistoryId
 			);
 			expect(openRow!.attending_doctor_ids).toEqual([doctorId]);
-			expect(openRow!.attending_nurses_ids).toEqual([nurseId]);
+			expect(openRow!.attending_nurse_ids).toEqual([nurseId]);
 
 			const details = await patientModel.getAdmissionDetails(
 				patientId,

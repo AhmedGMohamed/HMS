@@ -38,7 +38,7 @@ export interface PatientHistory {
 	attending_doctors?: string[]; // Array of doctor names
 	attending_doctor_ids?: number[]; // Array of doctor IDs
 	attending_nurses?: string[]; // Array of nurse names
-	attending_nurses_ids?: number[]; // Array of nurse IDs
+	attending_nurse_ids?: number[]; // Array of nurse IDs
 	total_amount?: number; // From bill
 	paid_amount?: number; // From bill
 	pricelist_id?: number | null;

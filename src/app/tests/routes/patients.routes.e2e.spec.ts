@@ -129,9 +129,15 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			expect(episode.attending_doctor_ids).toContain(
 				data.doctors.johnSmith.doctor_id
 			);
-			expect(episode.attending_nurses_ids).toContain(
+			expect(episode.attending_nurse_ids).toContain(
 				data.employees.maryBrown.employee_id
 			);
+
+			// Wire contract: the renderer camelizes this key generically and
+			// consumers read `attendingNurseIds`, so the snake_case key on
+			// the wire must stay singular `attending_nurse_ids`.
+			expect(Object.keys(episode)).toContain("attending_nurse_ids");
+			expect(history.text).toContain('"attending_nurse_ids"');
 		});
 
 		it("rejects admitting an already-admitted patient (400)", async () => {
