@@ -433,6 +433,9 @@ export class PatientModel {
 			const currentAdmission = await this.getCurrentAdmission(
 				data.patient_id, exec
 			);
+			// No open admission: add/remove is a silent no-op (D7). There is
+			// no admission to scope episodes to, so nothing is written to
+			// the live or history tables for this patient.
 			if (currentAdmission) {
 				const now = new Date();
 				const today = now.toISOString().split("T")[0];
@@ -444,23 +447,38 @@ export class PatientModel {
 				) {
 					for (const doctorId of data.attending_doctors.remove) {
 						const result = await exec(
-							`UPDATE PatientDoctor 
-                				 SET unassigned_at = $1
-                				 WHERE patient_id = $2 AND doctor_id = $3 AND unassigned_at IS NULL
+							`DELETE FROM PatientDoctor
+                				 WHERE patient_id = $1 AND doctor_id = $2 AND unassigned_at IS NULL
                 				 RETURNING assigned_at`,
-							[now, data.patient_id, doctorId]
+							[data.patient_id, doctorId]
 						);
 
 						if (result.rows.length > 0) {
 							const assigned_at = result.rows[0].assigned_at;
-							await exec(
-								`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
-                   					VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+							const closed = await exec(
+								`UPDATE DoctorPatientHistory
+                   					SET unassigned_at = $1
+                   					WHERE patient_history_id = $2 AND doctor_id = $3 AND unassigned_at IS NULL`,
 								[
+									now,
 									currentAdmission.patient_history_id,
 									doctorId
 								]
 							);
+							if (!closed.rowCount) {
+								// Legacy open admission without an episode row:
+								// record the closed episode directly.
+								await exec(
+									`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id, assigned_at, unassigned_at)
+                   					VALUES ($1, $2, $3, $4)`,
+									[
+										currentAdmission.patient_history_id,
+										doctorId,
+										assigned_at,
+										now
+									]
+								);
+							}
 
 							let hours = 24.0;
 							const assignedDate = new Date(assigned_at)
@@ -502,14 +520,13 @@ export class PatientModel {
 
 						await exec(
 							`INSERT INTO PatientDoctor (patient_id, doctor_id, assigned_at) 
-                    			VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_id, doctor_id) DO UPDATE SET
-							   unassigned_at = NULL`,
+                    			VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_id, doctor_id) DO NOTHING`,
 							[data.patient_id, doctorId]
 						);
 
 						await exec(
-							`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
-			 				VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+							`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id, assigned_at)
+			 				VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_history_id, doctor_id) WHERE unassigned_at IS NULL DO NOTHING`,
 							[currentAdmission.patient_history_id, doctorId]
 						);
 
@@ -530,6 +547,8 @@ export class PatientModel {
 			const currentAdmission = await this.getCurrentAdmission(
 				data.patient_id, exec
 			);
+			// No open admission: add/remove is a silent no-op (D7), as for
+			// doctors above.
 			if (currentAdmission) {
 				const now = new Date();
 				const today = now.toISOString().split("T")[0];
@@ -541,23 +560,38 @@ export class PatientModel {
 				) {
 					for (const nurseId of data.attending_nurses.remove) {
 						const result = await exec(
-							`UPDATE PatientNurse 
-			                SET unassigned_at = $1
-			                WHERE patient_id = $2 AND nurse_id = $3 AND unassigned_at IS NULL
+							`DELETE FROM PatientNurse
+			                WHERE patient_id = $1 AND nurse_id = $2 AND unassigned_at IS NULL
 			                RETURNING assigned_at`,
-							[now, data.patient_id, nurseId]
+							[data.patient_id, nurseId]
 						);
 
 						if (result.rows.length > 0) {
 							const assigned_at = result.rows[0].assigned_at;
-							await exec(
-								`INSERT INTO NursePatientHistory (patient_history_id, nurse_id)
-                   					VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+							const closed = await exec(
+								`UPDATE NursePatientHistory
+                   					SET unassigned_at = $1
+                   					WHERE patient_history_id = $2 AND nurse_id = $3 AND unassigned_at IS NULL`,
 								[
+									now,
 									currentAdmission.patient_history_id,
 									nurseId
 								]
 							);
+							if (!closed.rowCount) {
+								// Legacy open admission without an episode row:
+								// record the closed episode directly.
+								await exec(
+									`INSERT INTO NursePatientHistory (patient_history_id, nurse_id, assigned_at, unassigned_at)
+                   					VALUES ($1, $2, $3, $4)`,
+									[
+										currentAdmission.patient_history_id,
+										nurseId,
+										assigned_at,
+										now
+									]
+								);
+							}
 
 							let hours = 24.0;
 							const assignedDate = new Date(assigned_at)
@@ -601,14 +635,13 @@ export class PatientModel {
 						// Add nurse to current admission
 						await exec(
 							`INSERT INTO PatientNurse (patient_id, nurse_id, assigned_at) 
-                            	VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_id, nurse_id) DO UPDATE SET
-								unassigned_at = NULL`,
+                            	VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_id, nurse_id) DO NOTHING`,
 							[data.patient_id, nurseId]
 						);
 
 						await exec(
-							`INSERT INTO NursePatientHistory (patient_history_id, nurse_id)
-				 			VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+							`INSERT INTO NursePatientHistory (patient_history_id, nurse_id, assigned_at)
+				 			VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_history_id, nurse_id) WHERE unassigned_at IS NULL DO NOTHING`,
 							[currentAdmission.patient_history_id, nurseId]
 						);
 
@@ -740,14 +773,18 @@ export class PatientModel {
 		const admission = historyResult.rows[0];
 
 		const today = new Date().toISOString().split("T")[0];
-		const now = new Date();
 
 		// Add attending doctors to PatientDoctor
 		for (const doctorId of data.attending_doctors) {
 			await exec(
-				`INSERT INTO PatientDoctor (patient_id, doctor_id) VALUES ($1, $2) ON CONFLICT (patient_id, doctor_id) DO UPDATE SET
-				assigned_at = NOW(), unassigned_at = NULL`,
+				`INSERT INTO PatientDoctor (patient_id, doctor_id) VALUES ($1, $2) ON CONFLICT (patient_id, doctor_id) DO NOTHING`,
 				[data.patient_id, doctorId]
+			);
+
+			await exec(
+				`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id, assigned_at)
+				VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_history_id, doctor_id) WHERE unassigned_at IS NULL DO NOTHING`,
+				[admission.patient_history_id, doctorId]
 			);
 
 			await exec(
@@ -763,9 +800,14 @@ export class PatientModel {
 		if (data.attending_nurses && data.attending_nurses.length > 0) {
 			for (const nurseId of data.attending_nurses) {
 				await exec(
-					`INSERT INTO PatientNurse (patient_id, nurse_id) VALUES ($1, $2) ON CONFLICT (patient_id, nurse_id) DO UPDATE SET
-					assigned_at = NOW(), unassigned_at = NULL`,
+					`INSERT INTO PatientNurse (patient_id, nurse_id) VALUES ($1, $2) ON CONFLICT (patient_id, nurse_id) DO NOTHING`,
 					[data.patient_id, nurseId]
+				);
+
+				await exec(
+					`INSERT INTO NursePatientHistory (patient_history_id, nurse_id, assigned_at)
+					VALUES ($1, $2, CURRENT_TIMESTAMP) ON CONFLICT (patient_history_id, nurse_id) WHERE unassigned_at IS NULL DO NOTHING`,
+					[admission.patient_history_id, nurseId]
 				);
 
 				const admissionTime = new Date(admission.admission_time);
@@ -902,29 +944,28 @@ export class PatientModel {
 			]
 		);
 
-		// Archive doctors
+		// Close this admission's open doctor episodes at discharge time.
 		await exec(
-			`INSERT INTO DoctorPatientHistory (patient_history_id, doctor_id)
-             SELECT $1, doctor_id FROM PatientDoctor WHERE patient_id = $2 ON CONFLICT DO NOTHING`,
-			[currentAdmission.patient_history_id, data.patient_id]
+			`UPDATE DoctorPatientHistory SET unassigned_at = $1
+             WHERE patient_history_id = $2 AND unassigned_at IS NULL`,
+			[dischargeTime, currentAdmission.patient_history_id]
 		);
 
-		// Archive nurses
+		// Close this admission's open nurse episodes at discharge time.
 		await exec(
-			`INSERT INTO NursePatientHistory (patient_history_id, nurse_id)
-             SELECT $1, nurse_id FROM PatientNurse WHERE patient_id = $2 ON CONFLICT DO NOTHING`,
-			[currentAdmission.patient_history_id, data.patient_id]
+			`UPDATE NursePatientHistory SET unassigned_at = $1
+             WHERE patient_history_id = $2 AND unassigned_at IS NULL`,
+			[dischargeTime, currentAdmission.patient_history_id]
 		);
 
-		// Clear current doctors
+		// Live tables represent only open episodes: delete the live rows.
 		await exec(
-			`UPDATE PatientDoctor SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
+			`DELETE FROM PatientDoctor WHERE patient_id = $1 AND unassigned_at IS NULL`,
 			[data.patient_id]
 		);
 
-		// Clear current nurses
 		await exec(
-			`UPDATE PatientNurse SET unassigned_at = CURRENT_TIMESTAMP WHERE patient_id = $1`,
+			`DELETE FROM PatientNurse WHERE patient_id = $1 AND unassigned_at IS NULL`,
 			[data.patient_id]
 		);
 
@@ -966,55 +1007,6 @@ export class PatientModel {
 		};
 	}
 
-	async handlePatientDischarge(patientId: number): Promise<void> {
-		const now = new Date();
-
-		// End all current assignments
-		await query(
-			`UPDATE PatientDoctor SET unassigned_at = $1 
-        	 WHERE patient_id = $2 AND unassigned_at IS NULL`,
-			[now, patientId]
-		);
-
-		await query(
-			`UPDATE PatientNurse SET unassigned_at = $1 
-        	 WHERE patient_id = $2 AND unassigned_at IS NULL`,
-			[now, patientId]
-		);
-
-		/*
-		// Create final daily assignment records
-		await query(
-			`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
-			 SELECT pd.doctor_id, $1, $2, 
-					CASE 
-						WHEN pd.assigned_at::date = $2 THEN 
-							EXTRACT(EPOCH FROM ($3 - pd.assigned_at)) / 3600.0
-						ELSE 24.0 
-					END
-			 FROM PatientDoctor pd
-			 WHERE pd.patient_id = $1 AND pd.unassigned_at = $3
-			 ON CONFLICT (employee_id, patient_id, work_date) DO UPDATE SET
-				hours_worked = EXCLUDED.hours_worked`,
-			[patientId, today, now]
-		);
-
-		await query(
-			`INSERT INTO DailyStaffAssignment (employee_id, patient_id, work_date, hours_worked)
-			 SELECT pn.nurse_id, $1, $2, 
-					CASE 
-						WHEN pn.assigned_at::date = $2 THEN 
-							EXTRACT(EPOCH FROM ($3 - pn.assigned_at)) / 3600.0
-						ELSE 24.0 
-					END
-			 FROM PatientNurse pn
-			 WHERE pn.patient_id = $1 AND pn.unassigned_at = $3
-			 ON CONFLICT (employee_id, patient_id, work_date) DO UPDATE SET
-				hours_worked = EXCLUDED.hours_worked`,
-			[patientId, today, now]
-		);*/
-	}
-
 	async getCurrentAdmission(
 		patientId: number,
 		exec: QueryExecutor = query
@@ -1024,7 +1016,7 @@ export class PatientModel {
     	           array_agg(DISTINCT e_doc.name) FILTER (WHERE e_doc.name IS NOT NULL) as attending_doctors,
     	           array_agg(DISTINCT pd.doctor_id) FILTER (WHERE pd.doctor_id IS NOT NULL) as attending_doctor_ids,
 				   array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL) as attending_nurses,
-    	           array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL) as attending_nurse_ids
+    	           array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL) as attending_nurses_ids
     	    FROM PatientHistory ph
     	    LEFT JOIN PatientDoctor pd ON ph.patient_id = pd.patient_id AND pd.unassigned_at IS NULL
     	    LEFT JOIN Employee e_doc ON pd.doctor_id = e_doc.employee_id AND pd.unassigned_at IS NULL
@@ -1092,7 +1084,7 @@ export class PatientModel {
 	        COALESCE(
 	          array_agg(DISTINCT pn.nurse_id) FILTER (WHERE pn.nurse_id IS NOT NULL AND pn.unassigned_at IS NULL), 
 	          '{}'
-	        ) as attending_nurse_ids,
+	        ) as attending_nurses_ids,
 	        COALESCE(
 	          array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL AND pn.unassigned_at IS NULL), 
 	          '{}'
@@ -1117,33 +1109,11 @@ export class PatientModel {
 	async getPatientHistory(patientId: number): Promise<PatientHistory[]> {
 		const sql = `
     	    SELECT ph.*,
-    	           CASE WHEN ph.discharge_time IS NULL 
-    	                THEN (SELECT array_agg(DISTINCT e.name) 
-    	                      FROM PatientDoctor pd 
-    	                      LEFT JOIN Employee e ON pd.doctor_id = e.employee_id 
-    	                      WHERE pd.patient_id = ph.patient_id)
-    	                ELSE array_agg(DISTINCT e_doc.name) FILTER (WHERE e_doc.name IS NOT NULL)
-    	           END as attending_doctors,
-    	           CASE WHEN ph.discharge_time IS NULL 
-    	                THEN (SELECT array_agg(DISTINCT pd.doctor_id) 
-    	                      FROM PatientDoctor pd 
-    	                      WHERE pd.patient_id = ph.patient_id)
-    	                ELSE array_agg(DISTINCT dph.doctor_id) FILTER (WHERE dph.doctor_id IS NOT NULL)
-    	           END as attending_doctor_ids,
-				   CASE WHEN ph.discharge_time IS NULL 
-    	                THEN (SELECT array_agg(DISTINCT e.name) 
-    	                      FROM PatientNurse pn 
-    	                      LEFT JOIN Employee e ON pn.nurse_id = e.employee_id 
-    	                      WHERE pn.patient_id = ph.patient_id)
-    	                ELSE array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL)
-    	           END as attending_nurses,
-    	           CASE WHEN ph.discharge_time IS NULL 
-    	                THEN (SELECT array_agg(DISTINCT pn.nurse_id) 
-    	                      FROM PatientNurse pn 
-    	                      WHERE pn.patient_id = ph.patient_id)
-    	                ELSE array_agg(DISTINCT nph.nurse_id) FILTER (WHERE nph.nurse_id IS NOT NULL)
-    	           END as attending_nurse_ids,
-    	           b.total_amount, b.paid_amount
+	     	array_agg(DISTINCT e_doc.name) FILTER (WHERE e_doc.name IS NOT NULL AND (ph.discharge_time IS NOT NULL OR dph.unassigned_at IS NULL)) as attending_doctors,
+	     	array_agg(DISTINCT dph.doctor_id) FILTER (WHERE dph.doctor_id IS NOT NULL AND (ph.discharge_time IS NOT NULL OR dph.unassigned_at IS NULL)) as attending_doctor_ids,
+	     	array_agg(DISTINCT e_nurse.name) FILTER (WHERE e_nurse.name IS NOT NULL AND (ph.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)) as attending_nurses,
+	     	array_agg(DISTINCT nph.nurse_id) FILTER (WHERE nph.nurse_id IS NOT NULL AND (ph.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)) as attending_nurses_ids,
+	     	           b.total_amount, b.paid_amount
     	    FROM PatientHistory ph
     	    LEFT JOIN DoctorPatientHistory dph ON ph.patient_history_id = dph.patient_history_id
     	    LEFT JOIN Employee e_doc ON dph.doctor_id = e_doc.employee_id
@@ -1209,37 +1179,51 @@ export class PatientModel {
 	): Promise<any> {
 		const sql = `
     	    WITH doctors_agg AS (
-    	        SELECT 
-    	            dph.patient_history_id,
-    	            json_agg(
-    	                json_build_object(
-    	                    'doctor_id', dph.doctor_id,
-    	                    'doctor_name', e_doc.name,
-    	                    'doctor_type', d.doctor_type
-    	                ) ORDER BY e_doc.name
-    	            ) as assigned_doctors
-    	        FROM DoctorPatientHistory dph
-    	        LEFT JOIN Employee e_doc ON dph.doctor_id = e_doc.employee_id
-    	        LEFT JOIN Doctor d ON dph.doctor_id = d.doctor_id
-    	        WHERE dph.patient_history_id = $2
-    	        GROUP BY dph.patient_history_id
-    	    ),
-    	    nurses_agg AS (
-    	        SELECT 
-    	            nph.patient_history_id,
-    	            json_agg(
-    	                json_build_object(
-    	                    'nurse_id', nph.nurse_id,
-    	                    'nurse_name', e_nurse.name,
-    	                    'employee_type', e_nurse.employee_type
-    	                ) ORDER BY e_nurse.name
-    	            ) as assigned_nurses
-    	        FROM NursePatientHistory nph
-    	        LEFT JOIN Employee e_nurse ON nph.nurse_id = e_nurse.employee_id
-    	        WHERE nph.patient_history_id = $2
-    	        GROUP BY nph.patient_history_id
-    	    )
-    	    SELECT 
+        SELECT
+            deduped.patient_history_id,
+            json_agg(
+                json_build_object(
+                    'doctor_id', deduped.doctor_id,
+                    'doctor_name', deduped.doctor_name,
+                    'doctor_type', deduped.doctor_type
+                ) ORDER BY deduped.doctor_name
+            ) as assigned_doctors
+        FROM (
+            SELECT dph.patient_history_id, dph.doctor_id,
+                   e_doc.name AS doctor_name, d.doctor_type
+            FROM DoctorPatientHistory dph
+            JOIN PatientHistory ph_ep ON ph_ep.patient_history_id = dph.patient_history_id
+            LEFT JOIN Employee e_doc ON dph.doctor_id = e_doc.employee_id
+            LEFT JOIN Doctor d ON dph.doctor_id = d.doctor_id
+            WHERE dph.patient_history_id = $2
+              AND (ph_ep.discharge_time IS NOT NULL OR dph.unassigned_at IS NULL)
+            GROUP BY dph.patient_history_id, dph.doctor_id, e_doc.name, d.doctor_type
+        ) deduped
+        GROUP BY deduped.patient_history_id
+    ),
+    nurses_agg AS (
+        SELECT
+            deduped.patient_history_id,
+            json_agg(
+                json_build_object(
+                    'nurse_id', deduped.nurse_id,
+                    'nurse_name', deduped.nurse_name,
+                    'employee_type', deduped.employee_type
+                ) ORDER BY deduped.nurse_name
+            ) as assigned_nurses
+        FROM (
+            SELECT nph.patient_history_id, nph.nurse_id,
+                   e_nurse.name AS nurse_name, e_nurse.employee_type
+            FROM NursePatientHistory nph
+            JOIN PatientHistory ph_ep ON ph_ep.patient_history_id = nph.patient_history_id
+            LEFT JOIN Employee e_nurse ON nph.nurse_id = e_nurse.employee_id
+            WHERE nph.patient_history_id = $2
+              AND (ph_ep.discharge_time IS NOT NULL OR nph.unassigned_at IS NULL)
+            GROUP BY nph.patient_history_id, nph.nurse_id, e_nurse.name, e_nurse.employee_type
+        ) deduped
+        GROUP BY deduped.patient_history_id
+    )
+    SELECT 
     	        ph.*,
     	        b.total_amount,
     	        b.paid_amount,

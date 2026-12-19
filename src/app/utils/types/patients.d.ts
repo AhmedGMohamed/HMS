@@ -50,8 +50,19 @@ export interface PatientDoctor {
 }
 
 export interface DoctorPatientHistory {
+	id: number;
 	patient_history_id: number;
 	doctor_id: number;
+	assigned_at: Date;
+	unassigned_at: Date | null;
+}
+
+export interface NursePatientHistory {
+	id: number;
+	patient_history_id: number;
+	nurse_id: number;
+	assigned_at: Date;
+	unassigned_at: Date | null;
 }
 
 export interface CreatePatientDTO {

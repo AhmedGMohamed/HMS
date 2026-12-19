@@ -154,7 +154,7 @@ function buildPairsCte(relationship: DoctorRelationship): string {
 		WITH pairs AS (
 			SELECT ${columns}
 			FROM Doctor d
-			JOIN DoctorPatientHistory dph ON dph.doctor_id = d.doctor_id
+			JOIN (SELECT DISTINCT patient_history_id, doctor_id FROM DoctorPatientHistory) dph ON dph.doctor_id = d.doctor_id
 			JOIN PatientHistory ph ON ph.patient_history_id = dph.patient_history_id AND ${inRange}
 			JOIN Patient p ON p.patient_id = ph.patient_id
 			LEFT JOIN Bill b ON b.bill_id = ph.bill_id
