@@ -19,7 +19,6 @@ describe("DrugUsageModel", () => {
 
 	beforeEach(async () => {
 		drugUsageModel = new DrugUsageModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -415,7 +414,4 @@ describe("DrugUsageModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

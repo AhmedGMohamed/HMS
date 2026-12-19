@@ -898,7 +898,7 @@ export class PatientModel {
 			}
 		}
 
-		await exec("COMMIT");
+		// No COMMIT here: the caller's withTransaction owns commit semantics.
 		return { admission, bill };
 	}
 

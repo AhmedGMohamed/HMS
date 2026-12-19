@@ -23,7 +23,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			);
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			adminToken = sign(
 				data.users.admin.user_id,

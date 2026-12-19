@@ -63,7 +63,6 @@ describe("ReportsController — doctor report", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
 		referringId = String(data.doctors.sarahJohnson.doctor_id);
 

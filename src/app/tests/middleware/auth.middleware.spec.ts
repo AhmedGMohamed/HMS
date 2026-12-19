@@ -50,13 +50,9 @@ describe("Auth Middleware", () => {
 		});
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			seeded = await dbHelper.seedDatabase();
 		});
 
-		afterEach(async () => {
-			await dbHelper.clearDatabase();
-		});
 
 		it("should pass a valid token and hydrate the live role", async () => {
 			const admin = seeded.users.all.find((u) => u.username === "admin")!;

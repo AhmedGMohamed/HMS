@@ -12,7 +12,6 @@ describe("ServiceModel", () => {
 
 	beforeEach(async () => {
 		serviceModel = new ServiceModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -429,7 +428,4 @@ describe("ServiceModel", () => {
 		});
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

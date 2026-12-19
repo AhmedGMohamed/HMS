@@ -29,7 +29,6 @@ function lastPayload(res: MockResponse) {
 	"DashboardController",
 	() => {
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			await dbHelper.seedDatabase();
 		});
 

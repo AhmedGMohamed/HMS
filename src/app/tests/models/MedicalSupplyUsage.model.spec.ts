@@ -20,13 +20,9 @@ describe("MedicalSupplyUsageModel", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 
 	const shipmentQuantity = async (shipmentId: number): Promise<number> => {
 		const result = await query(

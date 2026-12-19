@@ -15,7 +15,6 @@ describe("UserController", () => {
 
 	beforeEach(async () => {
 		userController = new UserController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -366,7 +365,4 @@ describe("UserController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

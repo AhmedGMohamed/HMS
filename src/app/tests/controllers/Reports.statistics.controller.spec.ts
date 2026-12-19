@@ -49,7 +49,6 @@ describe("ReportsController — statistics", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 
 		// One admission + one bill inside the range, so the envelope is not

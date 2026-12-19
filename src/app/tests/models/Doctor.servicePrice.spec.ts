@@ -20,7 +20,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 		let medicalCheckServiceId: number;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 			doctorId = insertedData.doctors.johnSmith.doctor_id;
 			otherDoctorId = insertedData.doctors.sarahJohnson.doctor_id;

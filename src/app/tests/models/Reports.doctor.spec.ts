@@ -246,7 +246,6 @@ describe("Reports — doctor report", () => {
 	}, 120000);
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		fixture = await buildFixture(data);
 	}, 120000);

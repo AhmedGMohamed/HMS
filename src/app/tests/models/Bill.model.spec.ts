@@ -11,13 +11,9 @@ describe("BillModel updateBill", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 
 	it("should update allowlisted columns only, ignoring server-managed and crafted keys", async () => {
 		const seeded = insertedData.bills.johnsBill;

@@ -44,7 +44,6 @@ async function lastRenewedText(activeServiceId: number): Promise<string> {
 		let insertedData: TestData;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 		});
 

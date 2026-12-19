@@ -14,7 +14,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 		let adminToken: string;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			adminToken = jwt.sign(
 				{

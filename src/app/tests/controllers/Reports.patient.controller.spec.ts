@@ -61,7 +61,6 @@ describe("ReportsController — patient report", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
 	});
 

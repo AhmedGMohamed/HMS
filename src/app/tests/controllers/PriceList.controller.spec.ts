@@ -14,7 +14,6 @@ describe("PriceListController", () => {
 
 	beforeEach(async () => {
 		priceListController = new PriceListController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -278,7 +277,4 @@ describe("PriceListController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

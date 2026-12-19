@@ -15,7 +15,6 @@ describe("ServiceController", () => {
 
 	beforeEach(async () => {
 		serviceController = new ServiceController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -509,7 +508,4 @@ describe("ServiceController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

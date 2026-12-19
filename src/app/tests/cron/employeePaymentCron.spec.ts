@@ -53,7 +53,6 @@ function jobs(): CronJob[] {
 		let insertedData: TestData;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 		});
 

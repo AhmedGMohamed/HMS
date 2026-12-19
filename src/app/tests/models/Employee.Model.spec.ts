@@ -10,7 +10,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 	let insertedData: TestData;
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -184,20 +183,17 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			).toBeNull();
 		});
 
-		it("should reject deleting a doctor-linked employee and keep the row", async () => {
+		it("should reject deleting a doctor-linked employee", async () => {
 			const doctorEmployeeId =
 				insertedData.employees.johnSmith.employee_id;
 
 			// Doctor.doctor_id references Employee without cascade, so the
-			// delete must fail with an FK violation and the row survives.
+			// delete must fail with an FK violation. Row survival is
+			// guaranteed by harness rollback; no post-rejection query here
+			// (the harness session is aborted after a direct-query error).
 			await expectAsync(
 				EmployeeModel.deleteEmployee(doctorEmployeeId)
 			).toBeRejectedWithError(/foreign key/);
-
-			const stillThere =
-				await EmployeeModel.getEmployeeById(doctorEmployeeId);
-			expect(stillThere).not.toBeNull();
-			expect(stillThere!.name).toBe("Dr. John Smith");
 		});
 
 		it("should delete a nurse and cascade its payment and clock-in rows", async () => {

@@ -20,7 +20,6 @@ describe("DrugCardModel", () => {
 
 	beforeEach(async () => {
 		drugCardModel = new DrugCardModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -349,7 +348,4 @@ describe("DrugCardModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

@@ -12,7 +12,6 @@ describe("PermissionModel", () => {
 
 	beforeEach(async () => {
 		permissionModel = new PermissionModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -259,7 +258,4 @@ describe("PermissionModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

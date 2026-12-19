@@ -25,7 +25,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			);
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			pharmacyToken = sign(data.users.user.user_id, "user", "User", [
 				"manage_pharmacy"

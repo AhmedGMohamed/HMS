@@ -15,7 +15,6 @@ describe("AuthController", () => {
 
 	beforeEach(async () => {
 		authController = new AuthController();
-		await dbHelper.clearDatabase();
 		await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -194,7 +193,4 @@ describe("AuthController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

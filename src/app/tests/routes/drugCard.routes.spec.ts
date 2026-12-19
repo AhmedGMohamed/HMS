@@ -37,7 +37,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 		};
 
 		beforeAll(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			limitedToken = sign(
 				data.users.limited.user_id,

@@ -39,7 +39,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 		let payrollExportRoute: string;
 
 		beforeAll(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			const john = data.patients.johnPatient.patient_id;
 			const doctor = data.doctors.johnSmith.doctor_id;

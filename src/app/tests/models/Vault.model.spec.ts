@@ -24,7 +24,6 @@ describe("VaultModel (new report endpoints)", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	}, 120000);
 

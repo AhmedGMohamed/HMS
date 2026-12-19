@@ -19,7 +19,6 @@ describe("DrugShipmentModel", () => {
 
 	beforeEach(async () => {
 		drugShipmentModel = new DrugShipmentModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -477,7 +476,4 @@ describe("DrugShipmentModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

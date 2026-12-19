@@ -372,7 +372,6 @@ describe("FacilitySettingsModel", () => {
 
 		beforeEach(async () => {
 			model = new FacilitySettingsModel();
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			await dbHelper.seedPdfReportSettings();
 		});
@@ -483,7 +482,4 @@ describe("FacilitySettingsModel", () => {
 		});
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

@@ -296,7 +296,7 @@ export class VaultModel {
                 description
             FROM VaultManualPayment
             WHERE payment_time >= $1 AND payment_time <= $2::DATE + '1 day'::INTERVAL
-            ORDER BY payment_time DESC;
+            ORDER BY payment_time DESC, payment_id DESC;
         `;
 
 		const result = await query(sql, [startDate, endDate]);

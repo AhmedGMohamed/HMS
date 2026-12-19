@@ -19,7 +19,6 @@ describe("DoctorModel", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 

@@ -17,8 +17,6 @@ describe("PatientModel", () => {
 
 	beforeEach(async () => {
 		patientModel = new PatientModel();
-		// Clear all patient-related data before each test
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -1167,7 +1165,4 @@ describe("PatientModel", () => {
 	});
 
 	// Clean up after all tests
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

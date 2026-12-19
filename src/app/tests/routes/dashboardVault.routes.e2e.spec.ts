@@ -25,7 +25,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 			);
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			const plain = data.users.user;
 			dashboardToken = sign(plain.user_id, "user", "User", [

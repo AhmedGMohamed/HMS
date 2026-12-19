@@ -12,7 +12,6 @@ describe("UserModel", () => {
 
 	beforeEach(async () => {
 		userModel = new UserModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -342,7 +341,4 @@ describe("UserModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

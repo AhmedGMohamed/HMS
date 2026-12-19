@@ -8,7 +8,6 @@ import { dbHelper, TestData } from "../helpers/db.helper.js";
 	let insertedData: TestData;
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 

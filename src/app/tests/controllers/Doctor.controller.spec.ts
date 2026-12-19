@@ -44,7 +44,6 @@ function lastPayload(res: MockResponse): Record<string, unknown> {
 		let insertedData: TestData;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 		});
 

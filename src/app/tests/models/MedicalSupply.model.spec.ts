@@ -20,13 +20,9 @@ describe("MedicalSupplyModel", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 
 	describe("getAllMedicalSupplies", () => {
 		it("should return seeded supplies ordered by name with a stable total", async () => {

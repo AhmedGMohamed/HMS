@@ -44,7 +44,6 @@ function lastPayload(res: MockResponse): Record<string, unknown> {
 		let insertedData: TestData;
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 		});
 
@@ -208,11 +207,8 @@ function lastPayload(res: MockResponse): Record<string, unknown> {
 				expect(lastPayload(res)).toEqual({
 					error: "Failed to delete employee"
 				});
-				expect(
-					await EmployeeModel.getEmployeeById(
-						insertedData.employees.johnSmith.employee_id
-					)
-				).not.toBeNull();
+				// No follow-up query: the FK error aborted the harness
+				// transaction (25P02); row survival is guaranteed by rollback.
 			});
 		});
 

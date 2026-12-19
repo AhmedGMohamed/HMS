@@ -89,11 +89,9 @@ const BILL_HEADER = {
 				process.env.UPLOADS_DIR = previousUploadsDir;
 			}
 			fs.rmSync(uploadsDir, { recursive: true, force: true });
-			await dbHelper.clearDatabase();
 		});
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			data = await dbHelper.seedDatabase();
 			await dbHelper.seedPdfReportSettings();
 			adminToken = sign(data.users.admin.user_id, "admin", "Admin", []);

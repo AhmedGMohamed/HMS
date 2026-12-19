@@ -20,7 +20,6 @@ describe("DrugCardController", () => {
 
 	beforeEach(async () => {
 		drugCardController = new DrugCardController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -369,7 +368,4 @@ describe("DrugCardController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

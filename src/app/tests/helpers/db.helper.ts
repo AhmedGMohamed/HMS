@@ -3,6 +3,10 @@ import {
 	query,
 	withTransaction,
 	executorFromClient,
+	beginTestTransaction,
+	commitTestTransaction,
+	rollbackTestTransaction,
+	isHarnessDelegating,
 	type QueryExecutor
 } from "../../models/database/connection.js";
 import { Patient, PatientHistory } from "../../utils/types/patients.js";
@@ -47,6 +51,35 @@ const jasmineGlobal = (globalThis as Record<string, unknown>).jasmine as
 if (jasmineGlobal) {
 	jasmineGlobal.DEFAULT_TIMEOUT_INTERVAL = 60000;
 }
+
+// Transaction-per-test harness: one committed seed per process (root
+// beforeAll), then BEGIN before each test and ROLLBACK after it (root
+// beforeEach/afterEach). Helpers load before specs and jasmine globals are
+// installed before helpers load, so these bare hooks register on the root
+// suite. No root afterAll: the committed seed simply stays in the test DB.
+let cachedTestData: TestData | null = null;
+
+beforeAll(async () => {
+	await beginTestTransaction();
+	try {
+		await dbHelper.clearDatabase();
+		const seeded = await dbHelper.seedDatabase();
+		await dbHelper.seedPdfReportSettings();
+		await commitTestTransaction();
+		cachedTestData = seeded;
+	} catch (error) {
+		await rollbackTestTransaction();
+		throw error;
+	}
+}, 120000);
+
+beforeEach(async () => {
+	await beginTestTransaction();
+});
+
+afterEach(async () => {
+	await rollbackTestTransaction();
+});
 
 /**
  * Named seed fixtures returned by `seedDatabase()`.
@@ -1560,6 +1593,7 @@ export const dbHelper = {
 
 	// Main Seeding Function
 	async seedDatabase(): Promise<TestData> {
+		if (cachedTestData) return cachedTestData;
 		overridePgDate();
 		try {
 			return await withTransaction(async (client) => {
@@ -1896,6 +1930,10 @@ export const dbHelper = {
 	// shipment_id == drug_id coincidences. Sequences keep climbing,
 	// exactly as they did under the old DELETE chain.
 	async clearDatabase() {
+		if (!isHarnessDelegating()) {
+			console.warn("clearDatabase: harness not delegating — no-op");
+			return;
+		}
 		// Retry on deadlock/lock-contention: in full-suite runs a
 		// TRUNCATE (AccessExclusive on 41 tables) can deadlock against a
 		// lingering transaction from an earlier suite; Postgres aborts

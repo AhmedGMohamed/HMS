@@ -46,7 +46,6 @@ function lastPayload(res: MockResponse): Record<string, unknown> {
 		let adminUser: { userId: number };
 
 		beforeEach(async () => {
-			await dbHelper.clearDatabase();
 			insertedData = await dbHelper.seedDatabase();
 			adminUser = { userId: insertedData.users.admin.user_id };
 		});

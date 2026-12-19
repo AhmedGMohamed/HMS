@@ -18,13 +18,9 @@ describe("InsuranceModel updateInsuranceCompany", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 
 	it("should update allowlisted columns only, ignoring crafted and unknown keys", async () => {
 		const seeded = insertedData.insuranceCompanies.medicare;

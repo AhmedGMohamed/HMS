@@ -18,7 +18,6 @@ describe("VaultController (new report endpoints)", () => {
 
 	beforeEach(async () => {
 		vaultController = new VaultController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {

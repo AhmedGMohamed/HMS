@@ -62,7 +62,6 @@ describe("ReportsController — nurse report", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
 		nurseId = String(data.employees.maryBrown.employee_id);
 

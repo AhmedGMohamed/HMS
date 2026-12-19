@@ -12,7 +12,6 @@ describe("RoleModel", () => {
 
 	beforeEach(async () => {
 		roleModel = new RoleModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -566,7 +565,4 @@ describe("RoleModel", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

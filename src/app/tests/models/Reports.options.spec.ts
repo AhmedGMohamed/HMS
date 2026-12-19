@@ -33,7 +33,6 @@ describe("Reports — foundations", () => {
 	}, 120000);
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	}, 120000);
 

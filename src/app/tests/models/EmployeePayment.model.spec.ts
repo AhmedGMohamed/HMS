@@ -66,7 +66,6 @@ describe("EmployeePaymentModel", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 

@@ -14,7 +14,6 @@ describe("PermissionController", () => {
 
 	beforeEach(async () => {
 		permissionController = new PermissionController();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 
 		mockResponse = {
@@ -279,7 +278,4 @@ describe("PermissionController", () => {
 		});
 	});
 
-	afterEach(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

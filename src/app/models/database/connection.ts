@@ -48,10 +48,91 @@ switch (process.env.NODE_ENV) {
 		});
 }
 
+// Test-only transaction harness (transaction-per-test). Inert in production:
+// harnessEngaged stays false unless beginTestTransaction() is called, in
+// which case query()/withTransaction() delegate to the harness client below.
+let harnessClient: pg.PoolClient | null = null;
+let harnessEngaged = false;
+let harnessSuspendDepth = 0;
+let harnessSavepointCounter = 0;
+
+export const isHarnessDelegating = (): boolean =>
+	harnessEngaged && harnessSuspendDepth === 0;
+
+export async function beginTestTransaction(): Promise<void> {
+	if (harnessEngaged) {
+		throw new Error("beginTestTransaction: harness already engaged");
+	}
+	const client = await pool.connect();
+	try {
+		await client.query("BEGIN");
+	} catch (error) {
+		client.release();
+		throw error;
+	}
+	harnessClient = client;
+	harnessEngaged = true;
+	harnessSuspendDepth = 0;
+}
+
+export async function commitTestTransaction(): Promise<void> {
+	if (!harnessEngaged || !harnessClient) {
+		throw new Error("commitTestTransaction: harness not engaged");
+	}
+	const client = harnessClient;
+	try {
+		await client.query("COMMIT");
+	} finally {
+		client.release();
+		harnessClient = null;
+		harnessEngaged = false;
+		harnessSuspendDepth = 0;
+	}
+}
+
+export async function rollbackTestTransaction(): Promise<void> {
+	// Force-resume first: a rollback must land even if the harness was left
+	// suspended by an inner runWithHarnessSuspended that never unwound.
+	harnessSuspendDepth = 0;
+	if (!harnessEngaged) {
+		return;
+	}
+	const client = harnessClient;
+	try {
+		if (client) {
+			await client.query("ROLLBACK");
+		}
+	} catch {
+		// Dead session: nothing left to roll back.
+	} finally {
+		client?.release();
+		harnessClient = null;
+		harnessEngaged = false;
+		harnessSuspendDepth = 0;
+	}
+}
+
+export async function runWithHarnessSuspended<T>(
+	fn: () => Promise<T>
+): Promise<T> {
+	if (!harnessEngaged) {
+		throw new Error("runWithHarnessSuspended: harness not engaged");
+	}
+	harnessSuspendDepth += 1;
+	try {
+		return await fn();
+	} finally {
+		harnessSuspendDepth -= 1;
+	}
+}
+
 export const query = async (text: string, params?: unknown[]) => {
 	try {
 		const parameters = params || [];
-		const result = await pool.query(text, parameters);
+		const result =
+			isHarnessDelegating() && harnessClient
+				? await harnessClient.query(text, parameters)
+				: await pool.query(text, parameters);
 		return result;
 	} catch (error) {
 		console.error("Database Error:", { error, text, params, stack: error.stack });
@@ -89,6 +170,28 @@ export const executorFromClient = (
 export async function withTransaction<T>(
 	fn: (client: pg.PoolClient) => Promise<T>
 ): Promise<T> {
+	if (isHarnessDelegating() && harnessClient) {
+		const client = harnessClient;
+		const savepoint = `hms_sp_${++harnessSavepointCounter}`;
+		await client.query(`SAVEPOINT ${savepoint}`);
+		try {
+			const result = await fn(client);
+			await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+			return result;
+		} catch (error) {
+			try {
+				await client.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+			} catch {
+				// Dead client: nothing left to roll back to.
+			}
+			try {
+				await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+			} catch {
+				// Dead client: savepoint already gone.
+			}
+			throw error;
+		}
+	}
 	const client = await pool.connect();
 	try {
 		await client.query("BEGIN");

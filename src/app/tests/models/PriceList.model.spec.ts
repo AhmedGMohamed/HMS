@@ -19,7 +19,6 @@ describe("PriceListModel", () => {
 
 	beforeEach(async () => {
 		priceListModel = new PriceListModel();
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
@@ -301,7 +300,4 @@ describe("PriceListModel", () => {
 		});
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 });

@@ -294,7 +294,6 @@ describe("Reports — employee payments", () => {
 	}, 120000);
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		// `seedDatabase` adds one paid and one unpaid payment; start from the
 		// fixture's own matrix so every expectation is exact.

@@ -67,7 +67,6 @@ describe("ReportsController — clock-ins", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
 
 		await query("DELETE FROM EmployeeClockIn");

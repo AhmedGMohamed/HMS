@@ -296,7 +296,6 @@ describe("Reports — clock-ins", () => {
 	}, 120000);
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		const data = await dbHelper.seedDatabase();
 		// `seedDatabase` seeds payments and clock-ins of its own; start from the
 		// fixture's matrix so every expectation is exact.

@@ -20,13 +20,9 @@ describe("MedicalSupplyShipmentModel", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		insertedData = await dbHelper.seedDatabase();
 	});
 
-	afterAll(async () => {
-		await dbHelper.clearDatabase();
-	});
 
 	describe("createShipment", () => {
 		it("should create a shipment with prices inside the transaction", async () => {

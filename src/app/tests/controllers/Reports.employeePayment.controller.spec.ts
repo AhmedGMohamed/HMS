@@ -68,7 +68,6 @@ describe("ReportsController — employee payments", () => {
 	});
 
 	beforeEach(async () => {
-		await dbHelper.clearDatabase();
 		data = await dbHelper.seedDatabase();
 
 		await query("DELETE FROM EmployeePayment");
